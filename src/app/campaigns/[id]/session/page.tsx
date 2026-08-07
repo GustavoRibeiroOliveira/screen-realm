@@ -47,6 +47,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       content: message.content,
       createdAt: message.createdAt.toISOString(),
       authorName: message.author.name,
+      type: message.type,
     }));
 
   return (

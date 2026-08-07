@@ -7,11 +7,12 @@ import {
   SPELL_LEVELS,
   abilityModifier,
   formatModifier,
-  type Attack,
   type Attributes,
+  type CharacterWeapon,
   type SpellEntry,
   type SpellSlots,
 } from "@/lib/dnd";
+import { WEAPONS } from "@/data/dnd5e/weapons";
 
 export type CharacterData = {
   id: string;
@@ -41,7 +42,7 @@ export type CharacterData = {
   deathSaveSuccesses: number;
   deathSaveFailures: number;
 
-  attacks: Attack[];
+  weapons: CharacterWeapon[];
 
   equipment: string | null;
   copperCoins: number;
@@ -97,6 +98,8 @@ export function CharacterSheetForm({
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attackingIndex, setAttackingIndex] = useState<number | null>(null);
+  const [attackResult, setAttackResult] = useState<string | null>(null);
 
   function set<K extends keyof CharacterData>(key: K, value: CharacterData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -118,23 +121,26 @@ export function CharacterSheetForm({
 
   const passivePerception = 10 + skillBonus("perception", "wisdom");
 
-  function updateAttack(index: number, patch: Partial<Attack>) {
+  function updateWeapon(index: number, patch: Partial<CharacterWeapon>) {
     setForm((prev) => ({
       ...prev,
-      attacks: prev.attacks.map((attack, i) => (i === index ? { ...attack, ...patch } : attack)),
+      weapons: prev.weapons.map((weapon, i) => (i === index ? { ...weapon, ...patch } : weapon)),
     }));
     setSavedAt(null);
   }
 
-  function addAttack() {
+  function addWeapon() {
     setForm((prev) => ({
       ...prev,
-      attacks: [...prev.attacks, { name: "", attackBonus: "", damage: "" }],
+      weapons: [
+        ...prev.weapons,
+        { weaponName: WEAPONS[0].name, ability: "strength", proficient: true, magicBonus: 0 },
+      ],
     }));
   }
 
-  function removeAttack(index: number) {
-    setForm((prev) => ({ ...prev, attacks: prev.attacks.filter((_, i) => i !== index) }));
+  function removeWeapon(index: number) {
+    setForm((prev) => ({ ...prev, weapons: prev.weapons.filter((_, i) => i !== index) }));
     setSavedAt(null);
   }
 
@@ -200,11 +206,7 @@ export function CharacterSheetForm({
     setSavedAt(null);
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
-    setError(null);
-
+  async function saveCharacter(): Promise<boolean> {
     const { id, ...payload } = form;
     void id;
 
@@ -214,14 +216,52 @@ export function CharacterSheetForm({
       body: JSON.stringify(payload),
     });
 
+    return response.ok;
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+
+    const ok = await saveCharacter();
+
     setSaving(false);
 
-    if (!response.ok) {
+    if (!ok) {
       setError("Não foi possível salvar a ficha.");
       return;
     }
 
     setSavedAt(Date.now());
+  }
+
+  async function handleAttack(index: number) {
+    setAttackingIndex(index);
+    setAttackResult(null);
+
+    const saved = await saveCharacter();
+    if (!saved) {
+      setAttackingIndex(null);
+      setAttackResult("Não foi possível salvar a ficha antes de atacar.");
+      return;
+    }
+
+    const response = await fetch(`/api/characters/${character.id}/attack`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ weaponIndex: index }),
+    });
+
+    setAttackingIndex(null);
+
+    if (!response.ok) {
+      setAttackResult("Não foi possível atacar.");
+      return;
+    }
+
+    const data = await response.json();
+    setAttackResult(`Enviado ao chat: ${data.message.content}`);
   }
 
   return (
@@ -438,45 +478,102 @@ export function CharacterSheetForm({
 
               <div className="card">
                 <div className="row-between" style={{ marginBottom: "0.5rem" }}>
-                  <h3 style={{ marginBottom: 0 }}>Ataques</h3>
+                  <h3 style={{ marginBottom: 0 }}>Armas</h3>
                   {!readOnly && (
-                    <button type="button" className="button button-secondary button-sm" onClick={addAttack}>
-                      + Ataque
+                    <button type="button" className="button button-secondary button-sm" onClick={addWeapon}>
+                      + Arma
                     </button>
                   )}
                 </div>
-                <table className="sheet-table">
-                  <thead>
-                    <tr>
-                      <th>Nome</th>
-                      <th>Bônus</th>
-                      <th>Dano/Tipo</th>
-                      {!readOnly && <th />}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {form.attacks.map((attack, index) => (
-                      <tr key={index}>
-                        <td>
-                          <input className="input input-sm" value={attack.name} disabled={readOnly} onChange={(e) => updateAttack(index, { name: e.target.value })} />
-                        </td>
-                        <td>
-                          <input className="input input-sm" value={attack.attackBonus} disabled={readOnly} onChange={(e) => updateAttack(index, { attackBonus: e.target.value })} />
-                        </td>
-                        <td>
-                          <input className="input input-sm" value={attack.damage} disabled={readOnly} onChange={(e) => updateAttack(index, { damage: e.target.value })} />
-                        </td>
-                        {!readOnly && (
-                          <td>
-                            <button type="button" className="button button-danger button-sm" onClick={() => removeAttack(index)}>
-                              ×
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="stack" style={{ gap: "0.6rem" }}>
+                  {form.weapons.map((weapon, index) => {
+                    const weaponDef = WEAPONS.find((w) => w.name === weapon.weaponName);
+                    const mod = abilityModifier(form.attributes[weapon.ability]);
+                    const attackBonus = mod + (weapon.proficient ? form.proficiencyBonus : 0) + weapon.magicBonus;
+                    const damageMod = mod + weapon.magicBonus;
+                    return (
+                      <div key={index} className="panel">
+                        <div className="grid-2" style={{ marginBottom: "0.5rem" }}>
+                          <div className="field">
+                            <label>Arma</label>
+                            <select
+                              className="input input-sm"
+                              value={weapon.weaponName}
+                              disabled={readOnly}
+                              onChange={(e) => updateWeapon(index, { weaponName: e.target.value })}
+                            >
+                              {WEAPONS.map((w) => (
+                                <option key={w.name} value={w.name}>
+                                  {w.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="field">
+                            <label>Habilidade</label>
+                            <select
+                              className="input input-sm"
+                              value={weapon.ability}
+                              disabled={readOnly}
+                              onChange={(e) => updateWeapon(index, { ability: e.target.value as "strength" | "dexterity" })}
+                            >
+                              <option value="strength">Força</option>
+                              <option value="dexterity">Destreza</option>
+                            </select>
+                          </div>
+                        </div>
+                        <div className="row-between">
+                          <label className="checkbox-row">
+                            <input
+                              type="checkbox"
+                              checked={weapon.proficient}
+                              disabled={readOnly}
+                              onChange={(e) => updateWeapon(index, { proficient: e.target.checked })}
+                            />
+                            Proficiente
+                          </label>
+                          <div className="field" style={{ maxWidth: 110 }}>
+                            <label>Bônus mágico</label>
+                            <input
+                              className="input input-sm"
+                              type="number"
+                              value={weapon.magicBonus}
+                              disabled={readOnly}
+                              onChange={(e) => updateWeapon(index, { magicBonus: Number(e.target.value) })}
+                            />
+                          </div>
+                        </div>
+                        <div className="row-between" style={{ marginTop: "0.5rem" }}>
+                          <span className="muted">
+                            Ataque {formatModifier(attackBonus)} · Dano {weaponDef?.damage} {formatModifier(damageMod)}{" "}
+                            {weaponDef?.damageType}
+                          </span>
+                          {!readOnly && (
+                            <div className="row">
+                              <button
+                                type="button"
+                                className="button button-sm"
+                                disabled={attackingIndex === index}
+                                onClick={() => handleAttack(index)}
+                              >
+                                {attackingIndex === index ? "Atacando..." : "Atacar"}
+                              </button>
+                              <button
+                                type="button"
+                                className="button button-danger button-sm"
+                                onClick={() => removeWeapon(index)}
+                              >
+                                ×
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {form.weapons.length === 0 && <p className="muted">Nenhuma arma registrada.</p>}
+                </div>
+                {attackResult && <p className="muted" style={{ marginTop: "0.5rem" }}>{attackResult}</p>}
               </div>
 
               <div className="card">

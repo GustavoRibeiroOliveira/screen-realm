@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { ABILITIES, SKILLS } from "@/lib/dnd";
+import { WEAPONS } from "@/data/dnd5e";
 
 const abilityKeys = ABILITIES.map((a) => a.key) as [string, ...string[]];
 const skillKeys = SKILLS.map((s) => s.key) as [string, ...string[]];
+const weaponNames = WEAPONS.map((w) => w.name) as [string, ...string[]];
 
 export const attributesSchema = z.object({
   strength: z.number().int().min(1).max(30),
@@ -13,10 +15,11 @@ export const attributesSchema = z.object({
   charisma: z.number().int().min(1).max(30),
 });
 
-export const attackSchema = z.object({
-  name: z.string().max(100),
-  attackBonus: z.string().max(20),
-  damage: z.string().max(60),
+export const weaponEntrySchema = z.object({
+  weaponName: z.enum(weaponNames),
+  ability: z.enum(["strength", "dexterity"]),
+  proficient: z.boolean(),
+  magicBonus: z.number().int().min(-5).max(5),
 });
 
 export const spellEntrySchema = z.object({
@@ -72,7 +75,7 @@ export const updateCharacterSchema = z.object({
   deathSaveSuccesses: z.number().int().min(0).max(3).optional(),
   deathSaveFailures: z.number().int().min(0).max(3).optional(),
 
-  attacks: z.array(attackSchema).max(30).optional(),
+  weapons: z.array(weaponEntrySchema).max(30).optional(),
 
   equipment: z.string().max(5000).nullish(),
   copperCoins: z.number().int().min(0).optional(),

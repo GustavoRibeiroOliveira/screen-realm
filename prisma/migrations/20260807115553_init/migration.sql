@@ -1,6 +1,9 @@
 -- CreateEnum
 CREATE TYPE "CampaignRole" AS ENUM ('MASTER', 'PLAYER');
 
+-- CreateEnum
+CREATE TYPE "ChatMessageType" AS ENUM ('TEXT', 'ROLL');
+
 -- CreateTable
 CREATE TABLE "User" (
     "id" TEXT NOT NULL,
@@ -64,7 +67,7 @@ CREATE TABLE "Character" (
     "hitDiceUsed" INTEGER NOT NULL DEFAULT 0,
     "deathSaveSuccesses" INTEGER NOT NULL DEFAULT 0,
     "deathSaveFailures" INTEGER NOT NULL DEFAULT 0,
-    "attacks" JSONB NOT NULL DEFAULT '[]',
+    "weapons" JSONB NOT NULL DEFAULT '[]',
     "equipment" TEXT,
     "copperCoins" INTEGER NOT NULL DEFAULT 0,
     "silverCoins" INTEGER NOT NULL DEFAULT 0,
@@ -105,7 +108,9 @@ CREATE TABLE "ChatMessage" (
     "id" TEXT NOT NULL,
     "campaignId" TEXT NOT NULL,
     "authorId" TEXT NOT NULL,
+    "type" "ChatMessageType" NOT NULL DEFAULT 'TEXT',
     "content" TEXT NOT NULL,
+    "metadata" JSONB,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "ChatMessage_pkey" PRIMARY KEY ("id")

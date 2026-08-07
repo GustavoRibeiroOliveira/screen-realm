@@ -8,6 +8,7 @@ type ChatMessageData = {
   content: string;
   createdAt: string;
   authorName: string;
+  type?: "TEXT" | "ROLL";
 };
 
 export function ChatBox({
@@ -75,17 +76,26 @@ export function ChatBox({
           <p className="muted">Nenhuma mensagem ainda.</p>
         ) : (
           <div className="stack" style={{ gap: "0.4rem" }}>
-            {messages.map((message) => (
-              <div key={message.id}>
-                <span className="muted">
-                  {new Date(message.createdAt).toLocaleTimeString("pt-BR", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}{" "}
-                </span>
-                <strong>{message.authorName}:</strong> {message.content}
-              </div>
-            ))}
+            {messages.map((message) => {
+              const isRoll = message.type === "ROLL";
+              return (
+                <div key={message.id} className={isRoll ? "chat-roll" : undefined}>
+                  <span className="muted">
+                    {new Date(message.createdAt).toLocaleTimeString("pt-BR", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}{" "}
+                  </span>
+                  {isRoll ? (
+                    <span>🎲 {message.content}</span>
+                  ) : (
+                    <>
+                      <strong>{message.authorName}:</strong> {message.content}
+                    </>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

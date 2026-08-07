@@ -65,10 +65,15 @@ export function formatModifier(mod: number): string {
   return mod >= 0 ? `+${mod}` : `${mod}`;
 }
 
-export type Attack = {
-  name: string;
-  attackBonus: string;
-  damage: string;
+/**
+ * Uma arma registrada na ficha do personagem. `weaponName` referencia o
+ * catálogo estático em `src/data/dnd5e/weapons.ts` pelo campo `name`.
+ */
+export type CharacterWeapon = {
+  weaponName: string;
+  ability: "strength" | "dexterity";
+  proficient: boolean;
+  magicBonus: number;
 };
 
 export type SpellEntry = {

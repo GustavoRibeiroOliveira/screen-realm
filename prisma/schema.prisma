@@ -95,8 +95,9 @@ model Character {
   deathSaveSuccesses Int     @default(0)
   deathSaveFailures  Int     @default(0)
 
-  // Ataques: [{ name, attackBonus, damage }]
-  attacks Json @default("[]")
+  // Armas registradas: [{ weaponName, ability, proficient, magicBonus }]
+  // weaponName referencia o catálogo estático em src/data/dnd5e/weapons.ts
+  weapons Json @default("[]")
 
   // Equipamento e moedas
   equipment String?
@@ -144,12 +145,22 @@ model Character {
   owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 }
 
+enum ChatMessageType {
+  TEXT
+  ROLL
+}
+
 model ChatMessage {
-  id         String   @id @default(cuid())
+  id         String          @id @default(cuid())
   campaignId String
   authorId   String
+  type       ChatMessageType @default(TEXT)
   content    String
-  createdAt  DateTime @default(now())
+  // metadata estruturada de eventos de sistema (ataque, dano, conjuração,
+  // descanso...), usada pelo ChatBox pra renderizar de forma diferenciada.
+  // Mensagens de texto comuns não têm metadata.
+  metadata   Json?
+  createdAt  DateTime        @default(now())
 
   campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   author   User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
