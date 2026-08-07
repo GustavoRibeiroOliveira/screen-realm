@@ -9,6 +9,7 @@ import {
   formatModifier,
   type Attributes,
   type CharacterWeapon,
+  type InventoryItem,
   type SpellEntry,
   type SpellSlots,
 } from "@/lib/dnd";
@@ -43,6 +44,7 @@ export type CharacterData = {
   deathSaveFailures: number;
 
   weapons: CharacterWeapon[];
+  inventory: InventoryItem[];
 
   equipment: string | null;
   copperCoins: number;
@@ -146,6 +148,26 @@ export function CharacterSheetForm({
 
   function removeWeapon(index: number) {
     setForm((prev) => ({ ...prev, weapons: prev.weapons.filter((_, i) => i !== index) }));
+    setSavedAt(null);
+  }
+
+  function updateInventoryItem(index: number, patch: Partial<InventoryItem>) {
+    setForm((prev) => ({
+      ...prev,
+      inventory: prev.inventory.map((item, i) => (i === index ? { ...item, ...patch } : item)),
+    }));
+    setSavedAt(null);
+  }
+
+  function addInventoryItem() {
+    setForm((prev) => ({
+      ...prev,
+      inventory: [...prev.inventory, { name: "", quantity: 1, weight: 0, category: "", equipped: false }],
+    }));
+  }
+
+  function removeInventoryItem(index: number) {
+    setForm((prev) => ({ ...prev, inventory: prev.inventory.filter((_, i) => i !== index) }));
     setSavedAt(null);
   }
 
@@ -695,6 +717,61 @@ export function CharacterSheetForm({
                   {form.weapons.length === 0 && <p className="muted">Nenhuma arma registrada.</p>}
                 </div>
                 {attackResult && <p className="muted" style={{ marginTop: "0.5rem" }}>{attackResult}</p>}
+              </div>
+
+              <div className="card">
+                <div className="row-between" style={{ marginBottom: "0.5rem" }}>
+                  <h3 style={{ marginBottom: 0 }}>Inventário</h3>
+                  {!readOnly && (
+                    <button type="button" className="button button-secondary button-sm" onClick={addInventoryItem}>
+                      + Item
+                    </button>
+                  )}
+                </div>
+                <table className="sheet-table">
+                  <thead>
+                    <tr>
+                      <th>Item</th>
+                      <th>Qtd</th>
+                      <th>Peso (kg)</th>
+                      <th>Categoria</th>
+                      <th>Equip.</th>
+                      {!readOnly && <th />}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {form.inventory.map((item, index) => (
+                      <tr key={index}>
+                        <td>
+                          <input className="input input-sm" value={item.name} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { name: e.target.value })} />
+                        </td>
+                        <td>
+                          <input className="input input-sm" type="number" min={0} style={{ width: 55 }} value={item.quantity} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { quantity: Number(e.target.value) })} />
+                        </td>
+                        <td>
+                          <input className="input input-sm" type="number" min={0} step={0.1} style={{ width: 65 }} value={item.weight} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { weight: Number(e.target.value) })} />
+                        </td>
+                        <td>
+                          <input className="input input-sm" value={item.category} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { category: e.target.value })} />
+                        </td>
+                        <td>
+                          <input type="checkbox" checked={item.equipped} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { equipped: e.target.checked })} />
+                        </td>
+                        {!readOnly && (
+                          <td>
+                            <button type="button" className="button button-danger button-sm" onClick={() => removeInventoryItem(index)}>
+                              ×
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {form.inventory.length === 0 && <p className="muted" style={{ marginTop: "0.5rem" }}>Nenhum item registrado.</p>}
+                <p className="muted" style={{ marginTop: "0.5rem" }}>
+                  Peso total: {form.inventory.reduce((sum, item) => sum + item.quantity * item.weight, 0).toFixed(1)} kg
+                </p>
               </div>
 
               <div className="card">

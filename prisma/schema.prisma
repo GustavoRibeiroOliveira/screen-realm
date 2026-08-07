@@ -99,7 +99,10 @@ model Character {
   // weaponName referencia o catálogo estático em src/data/dnd5e/weapons.ts
   weapons Json @default("[]")
 
-  // Equipamento e moedas
+  // Inventário: [{ name, quantity, weight, category, equipped }]
+  inventory Json @default("[]")
+
+  // Equipamento (anotações livres, além do inventário estruturado) e moedas
   equipment String?
   copperCoins   Int @default(0)
   silverCoins   Int @default(0)

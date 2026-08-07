@@ -22,6 +22,14 @@ export const weaponEntrySchema = z.object({
   magicBonus: z.number().int().min(-5).max(5),
 });
 
+export const inventoryItemSchema = z.object({
+  name: z.string().min(1).max(100),
+  quantity: z.number().int().min(0).max(9999),
+  weight: z.number().min(0).max(999),
+  category: z.string().max(50),
+  equipped: z.boolean(),
+});
+
 export const spellEntrySchema = z.object({
   name: z.string().max(100),
   prepared: z.boolean(),
@@ -76,6 +84,8 @@ export const updateCharacterSchema = z.object({
   deathSaveFailures: z.number().int().min(0).max(3).optional(),
 
   weapons: z.array(weaponEntrySchema).max(30).optional(),
+
+  inventory: z.array(inventoryItemSchema).max(200).optional(),
 
   equipment: z.string().max(5000).nullish(),
   copperCoins: z.number().int().min(0).optional(),

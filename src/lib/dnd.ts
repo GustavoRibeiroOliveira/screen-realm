@@ -76,6 +76,14 @@ export type CharacterWeapon = {
   magicBonus: number;
 };
 
+export type InventoryItem = {
+  name: string;
+  quantity: number;
+  weight: number;
+  category: string;
+  equipped: boolean;
+};
+
 export type SpellEntry = {
   name: string;
   prepared: boolean;

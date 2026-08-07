@@ -2,7 +2,13 @@ import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { CharacterSheetForm } from "@/components/CharacterSheetForm";
-import { DEFAULT_ATTRIBUTES, type Attributes, type CharacterWeapon, type SpellSlots } from "@/lib/dnd";
+import {
+  DEFAULT_ATTRIBUTES,
+  type Attributes,
+  type CharacterWeapon,
+  type InventoryItem,
+  type SpellSlots,
+} from "@/lib/dnd";
 
 export default async function CharacterPage({
   params,
@@ -68,6 +74,7 @@ export default async function CharacterPage({
           deathSaveFailures: character.deathSaveFailures,
 
           weapons: (character.weapons as CharacterWeapon[]) ?? [],
+          inventory: (character.inventory as InventoryItem[]) ?? [],
 
           equipment: character.equipment,
           copperCoins: character.copperCoins,

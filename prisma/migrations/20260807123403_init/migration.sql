@@ -68,6 +68,7 @@ CREATE TABLE "Character" (
     "deathSaveSuccesses" INTEGER NOT NULL DEFAULT 0,
     "deathSaveFailures" INTEGER NOT NULL DEFAULT 0,
     "weapons" JSONB NOT NULL DEFAULT '[]',
+    "inventory" JSONB NOT NULL DEFAULT '[]',
     "equipment" TEXT,
     "copperCoins" INTEGER NOT NULL DEFAULT 0,
     "silverCoins" INTEGER NOT NULL DEFAULT 0,
