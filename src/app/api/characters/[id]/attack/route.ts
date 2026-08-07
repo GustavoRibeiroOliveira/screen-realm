@@ -69,7 +69,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     data: {
       campaignId: character.campaignId,
       authorId: session.user.id,
-      type: "ROLL",
+      type: "SYSTEM",
       content,
       metadata: {
         kind: "attack",

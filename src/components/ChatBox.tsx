@@ -8,7 +8,14 @@ type ChatMessageData = {
   content: string;
   createdAt: string;
   authorName: string;
-  type?: "TEXT" | "ROLL";
+  type?: "TEXT" | "SYSTEM";
+  metadata?: { kind?: string } | null;
+};
+
+const EVENT_ICONS: Record<string, string> = {
+  attack: "🎲",
+  cast: "✨",
+  rest: "💤",
 };
 
 export function ChatBox({
@@ -77,17 +84,20 @@ export function ChatBox({
         ) : (
           <div className="stack" style={{ gap: "0.4rem" }}>
             {messages.map((message) => {
-              const isRoll = message.type === "ROLL";
+              const isSystemEvent = message.type === "SYSTEM";
+              const icon = (message.metadata?.kind && EVENT_ICONS[message.metadata.kind]) || "🔔";
               return (
-                <div key={message.id} className={isRoll ? "chat-roll" : undefined}>
+                <div key={message.id} className={isSystemEvent ? "chat-event" : undefined}>
                   <span className="muted">
                     {new Date(message.createdAt).toLocaleTimeString("pt-BR", {
                       hour: "2-digit",
                       minute: "2-digit",
                     })}{" "}
                   </span>
-                  {isRoll ? (
-                    <span>🎲 {message.content}</span>
+                  {isSystemEvent ? (
+                    <span>
+                      {icon} {message.content}
+                    </span>
                   ) : (
                     <>
                       <strong>{message.authorName}:</strong> {message.content}

@@ -100,6 +100,8 @@ export function CharacterSheetForm({
   const [error, setError] = useState<string | null>(null);
   const [attackingIndex, setAttackingIndex] = useState<number | null>(null);
   const [attackResult, setAttackResult] = useState<string | null>(null);
+  const [castingKey, setCastingKey] = useState<string | null>(null);
+  const [castResult, setCastResult] = useState<string | null>(null);
 
   function set<K extends keyof CharacterData>(key: K, value: CharacterData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -262,6 +264,45 @@ export function CharacterSheetForm({
 
     const data = await response.json();
     setAttackResult(`Enviado ao chat: ${data.message.content}`);
+  }
+
+  async function handleCast(level: number, index: number) {
+    const key = `${level}-${index}`;
+    setCastingKey(key);
+    setCastResult(null);
+
+    const saved = await saveCharacter();
+    if (!saved) {
+      setCastingKey(null);
+      setCastResult("Não foi possível salvar a ficha antes de conjurar.");
+      return;
+    }
+
+    const response = await fetch(`/api/characters/${character.id}/cast`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ level, index }),
+    });
+
+    setCastingKey(null);
+
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      setCastResult(
+        data?.error === "Sem espaços de magia disponíveis nesse círculo" ? data.error : "Não foi possível conjurar."
+      );
+      return;
+    }
+
+    const data = await response.json();
+    setCastResult(`Enviado ao chat: ${data.message.content}`);
+
+    if (level > 0) {
+      setForm((prev) => {
+        const slot = slotFrom(prev, level);
+        return { ...prev, spellSlots: { ...prev.spellSlots, [String(level)]: { ...slot, used: slot.used + 1 } } };
+      });
+    }
   }
 
   return (
@@ -735,13 +776,24 @@ export function CharacterSheetForm({
                 <div key={index} className="row">
                   <input className="input input-sm" value={cantrip} disabled={readOnly} onChange={(e) => updateCantrip(index, e.target.value)} />
                   {!readOnly && (
-                    <button type="button" className="button button-danger button-sm" onClick={() => removeCantrip(index)}>
-                      ×
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="button button-sm"
+                        disabled={!cantrip.trim() || castingKey === `0-${index}`}
+                        onClick={() => handleCast(0, index)}
+                      >
+                        {castingKey === `0-${index}` ? "..." : "Conjurar"}
+                      </button>
+                      <button type="button" className="button button-danger button-sm" onClick={() => removeCantrip(index)}>
+                        ×
+                      </button>
+                    </>
                   )}
                 </div>
               ))}
             </div>
+            {castResult && <p className="muted" style={{ marginTop: "0.5rem" }}>{castResult}</p>}
           </div>
 
           <div className="sheet-columns">
@@ -768,27 +820,42 @@ export function CharacterSheetForm({
                     </div>
                   </div>
                   <div className="stack" style={{ gap: "0.35rem" }}>
-                    {slot.spells.map((spell, index) => (
-                      <div key={index} className="row">
-                        <input
-                          type="checkbox"
-                          checked={spell.prepared}
-                          disabled={readOnly}
-                          onChange={(e) => updateSpellEntry(level, index, { prepared: e.target.checked })}
-                        />
-                        <input
-                          className="input input-sm"
-                          value={spell.name}
-                          disabled={readOnly}
-                          onChange={(e) => updateSpellEntry(level, index, { name: e.target.value })}
-                        />
-                        {!readOnly && (
-                          <button type="button" className="button button-danger button-sm" onClick={() => removeSpellEntry(level, index)}>
-                            ×
-                          </button>
-                        )}
-                      </div>
-                    ))}
+                    {slot.spells.map((spell, index) => {
+                      const key = `${level}-${index}`;
+                      const noSlotsLeft = slot.used >= slot.total;
+                      return (
+                        <div key={index} className="row">
+                          <input
+                            type="checkbox"
+                            checked={spell.prepared}
+                            disabled={readOnly}
+                            onChange={(e) => updateSpellEntry(level, index, { prepared: e.target.checked })}
+                          />
+                          <input
+                            className="input input-sm"
+                            value={spell.name}
+                            disabled={readOnly}
+                            onChange={(e) => updateSpellEntry(level, index, { name: e.target.value })}
+                          />
+                          {!readOnly && (
+                            <>
+                              <button
+                                type="button"
+                                className="button button-sm"
+                                disabled={!spell.name.trim() || noSlotsLeft || castingKey === key}
+                                title={noSlotsLeft ? "Sem espaços disponíveis" : undefined}
+                                onClick={() => handleCast(level, index)}
+                              >
+                                {castingKey === key ? "..." : "Conjurar"}
+                              </button>
+                              <button type="button" className="button button-danger button-sm" onClick={() => removeSpellEntry(level, index)}>
+                                ×
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );

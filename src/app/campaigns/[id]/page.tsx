@@ -44,6 +44,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
       createdAt: message.createdAt.toISOString(),
       authorName: message.author.name,
       type: message.type,
+      metadata: message.metadata as { kind?: string } | null,
     }));
 
   return (

@@ -2,7 +2,7 @@
 CREATE TYPE "CampaignRole" AS ENUM ('MASTER', 'PLAYER');
 
 -- CreateEnum
-CREATE TYPE "ChatMessageType" AS ENUM ('TEXT', 'ROLL');
+CREATE TYPE "ChatMessageType" AS ENUM ('TEXT', 'SYSTEM');
 
 -- CreateTable
 CREATE TABLE "User" (

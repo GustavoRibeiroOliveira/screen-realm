@@ -147,7 +147,10 @@ model Character {
 
 enum ChatMessageType {
   TEXT
-  ROLL
+  // Evento de sistema (ataque, conjuração, descanso...). O tipo específico
+  // do evento fica em `metadata.kind`, não aqui — isso é só o sinalizador
+  // pro ChatBox saber que deve renderizar diferente de texto comum.
+  SYSTEM
 }
 
 model ChatMessage {
