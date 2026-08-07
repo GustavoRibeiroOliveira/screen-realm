@@ -160,7 +160,33 @@ Esse padrão (snapshot inicial via REST + deltas via WebSocket) é exatamente co
 - Rotas prontas: `/register`, `/login`, `/` (dashboard de campanhas), `/campaigns/new`, `/campaigns/join`, `/campaigns/[id]` (membros, personagens e chat), `/campaigns/[id]/characters/new`, `/campaigns/[id]/characters/[characterId]` (ficha editável)
 - Testado manualmente de ponta a ponta no navegador: cadastro → login automático → criar campanha → criar personagem → editar e salvar ficha → enviar/receber mensagens no chat → persistência confirmada após reload
 
-**Fase 1 concluída.** Próximo passo: Fase 2 (Socket.IO, presença online, chat em tempo real, rolagem de dados).
+**Fase 1 concluída.**
+
+### Fase 1.5 — Redesenho visual e ficha completa (concluída)
+
+Antes de ir para tempo real, o site foi redesenhado visualmente e a ficha de personagem foi expandida para
+cobrir (quase) tudo que está na [ficha oficial de D&D 5E em PT-BR](https://dnd.wizards.com/resources/character-sheets) —
+a ficha anterior só tinha atributos, PV, CA e deslocamento.
+
+- [x] Novo design system em `globals.css`: paleta com tema de fantasia (pergaminho claro / taverna escura via
+  `prefers-color-scheme`), fonte serifada (Cinzel) para títulos + Inter no corpo, cards, abas, badges, tabelas
+- [x] Ficha expandida no `prisma/schema.prisma` (`Character`) com: antecedente, alinhamento, XP, inspiração,
+  proficiências de salvaguarda e perícia (18 perícias), PV temporário, dado de vida, sucessos/falhas de
+  salvaguarda contra morte, lista de ataques, equipamento + 5 moedas, personalidade (traços/ideais/vínculos/
+  fraquezas), aparência física, aliados/organizações, história, tesouros, e conjuração completa (classe,
+  atributo, CD, ataque mágico, truques, espaços de magia por círculo 1–9 com lista de magias)
+- [x] `src/lib/dnd.ts`: constantes compartilhadas (6 atributos, 18 perícias com seu atributo-base, modificador
+  de habilidade, tipos de Ataque/Magia/Espaço de magia)
+- [x] Formulário de criação de personagem simplificado (só o essencial); o resto é preenchido depois na ficha completa
+- [x] Ficha completa em abas — **Principal** (atributos/salvaguardas/perícias/combate/ataques/equipamento/
+  características), **Personalidade**, **Aparência & História**, **Conjuração** — com modificadores de perícia/
+  salvaguarda/sabedoria passiva calculados no cliente a partir dos atributos (isso não conflita com a Fase 4:
+  ali o objetivo é automatizar o *cálculo do ataque em si*; aqui só mostramos os modificadores derivados que
+  qualquer ficha de papel também exige calcular)
+- [x] Testado no navegador de ponta a ponta: criar personagem → editar todas as abas (ataques, truques, espaços
+  de magia por círculo, traços de personalidade) → salvar → recarregar → tudo persistiu corretamente
+
+Próximo passo: Fase 2 (Socket.IO, presença online, chat em tempo real, rolagem de dados).
 
 ### Fase 2 — Tempo real básico
 - [ ] Servidor WebSocket (Socket.IO) com rooms por campanha
@@ -215,12 +241,21 @@ O banco local do `npx prisma dev` roda como um processo separado e persiste os d
 
 **Nota sobre produção:** este setup local (`prisma dev`) é só para desenvolvimento. Antes de colocar no ar pros seus amigos, será preciso um Postgres hospedado (Neon, Supabase, Railway ou Prisma Postgres via `npx create-db`) e apontar o `DATABASE_URL` de produção pra ele.
 
+**Se `prisma migrate dev` falhar com `type "X" already exists` na shadow database:** é uma pegadinha do
+`prisma dev` local — o banco padrão dele se chama `template1`, que no Postgres é literalmente o template usado
+por padrão ao criar qualquer banco novo (inclusive a shadow database que o `migrate dev` cria pra validar).
+Se `template1` já tem tabelas nossas, a shadow database nasce "contaminada" com elas e o diff falha. Conserto:
+`npx prisma dev rm default --force` (remove o servidor local todo — só perde dados de dev), `npx prisma dev -d`
+(recria limpo), e rode `npx prisma migrate dev --name init` **imediatamente**, sem nenhum outro comando de
+banco entre um passo e outro.
+
 ## 7. Próximos passos imediatos
 
 1. ~~Confirmar a stack e criar o repositório~~ — feito.
 2. ~~Construir a Fase 1 completa (auth, campanhas, ficha estática, chat)~~ — feito.
-3. Começar a Fase 2: servidor Socket.IO, presença online, chat em tempo real e rolagem de dados (`/r 1d20+5`) compartilhada.
-4. Só depois da Fase 2 estar sólida, avançar pro grid/mapa (Fase 3) — é onde a maior parte dos projetos desse tipo trava.
+3. ~~Redesenho visual + ficha completa de D&D 5e (Fase 1.5)~~ — feito.
+4. Começar a Fase 2: servidor Socket.IO, presença online, chat em tempo real e rolagem de dados (`/r 1d20+5`) compartilhada.
+5. Só depois da Fase 2 estar sólida, avançar pro grid/mapa (Fase 3) — é onde a maior parte dos projetos desse tipo trava.
 
 ---
-*Última atualização: 2026-08-06.*
+*Última atualização: 2026-08-07.*

@@ -1,27 +1,7 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-
-const attributesSchema = z.object({
-  strength: z.number().int().min(1).max(30),
-  dexterity: z.number().int().min(1).max(30),
-  constitution: z.number().int().min(1).max(30),
-  intelligence: z.number().int().min(1).max(30),
-  wisdom: z.number().int().min(1).max(30),
-  charisma: z.number().int().min(1).max(30),
-});
-
-const createCharacterSchema = z.object({
-  name: z.string().min(1).max(100),
-  class: z.string().min(1).max(50),
-  race: z.string().max(50).optional(),
-  level: z.number().int().min(1).max(20).default(1),
-  hpMax: z.number().int().min(1).max(999).default(10),
-  armorClass: z.number().int().min(1).max(40).default(10),
-  speed: z.number().int().min(0).max(999).default(30),
-  attributes: attributesSchema,
-});
+import { createCharacterSchema } from "@/lib/characterValidation";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();

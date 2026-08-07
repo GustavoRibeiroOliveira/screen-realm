@@ -33,11 +33,11 @@ export default async function DashboardPage() {
         <ul className="list" style={{ listStyle: "none" }}>
           {memberships.map((membership) => (
             <li key={membership.id} className="list-item">
-              <div>
+              <div className="stack" style={{ gap: "0.3rem" }}>
                 <strong>{membership.campaign.name}</strong>
-                <div className="muted">
+                <span className={membership.role === "MASTER" ? "badge badge-accent" : "badge"}>
                   {membership.role === "MASTER" ? "Mestre" : "Jogador"}
-                </div>
+                </span>
               </div>
               <Link className="button button-secondary" href={`/campaigns/${membership.campaign.id}`}>
                 Abrir

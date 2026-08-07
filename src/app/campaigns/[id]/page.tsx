@@ -58,19 +58,22 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
 
       <section className="card" style={{ marginTop: "1.5rem" }}>
         <h2>Membros</h2>
-        <ul className="list" style={{ listStyle: "none", marginTop: "0.75rem" }}>
+        <ul className="list" style={{ marginTop: "0.75rem" }}>
           {campaign.members.map((member) => (
-            <li key={member.id} className="muted">
-              {member.user.name} — {member.role === "MASTER" ? "Mestre" : "Jogador"}
+            <li key={member.id} className="row">
+              <span>{member.user.name}</span>
+              <span className={member.role === "MASTER" ? "badge badge-accent" : "badge"}>
+                {member.role === "MASTER" ? "Mestre" : "Jogador"}
+              </span>
             </li>
           ))}
         </ul>
       </section>
 
       <section className="card">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div className="row-between">
           <h2>Personagens</h2>
-          <Link className="button button-secondary" href={`/campaigns/${campaign.id}/characters/new`}>
+          <Link className="button button-secondary button-sm" href={`/campaigns/${campaign.id}/characters/new`}>
             Novo personagem
           </Link>
         </div>
@@ -79,7 +82,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
             Nenhum personagem criado ainda.
           </p>
         ) : (
-          <ul className="list" style={{ listStyle: "none", marginTop: "0.75rem" }}>
+          <ul className="list" style={{ marginTop: "0.75rem" }}>
             {campaign.characters.map((character) => (
               <li key={character.id} className="list-item">
                 <div>

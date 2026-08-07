@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { CharacterSheetForm } from "@/components/CharacterSheetForm";
+import { DEFAULT_ATTRIBUTES, type Attack, type Attributes, type SpellSlots } from "@/lib/dnd";
 
 export default async function CharacterPage({
   params,
@@ -30,7 +31,7 @@ export default async function CharacterPage({
   const readOnly = !isMaster && !isOwner;
 
   return (
-    <main className="page">
+    <main className="page page-wide">
       <h1>{character.name}</h1>
       <p className="muted" style={{ marginBottom: "1.5rem" }}>
         {character.class} — nível {character.level}
@@ -44,20 +45,63 @@ export default async function CharacterPage({
           class: character.class,
           race: character.race,
           level: character.level,
+          background: character.background,
+          alignment: character.alignment,
+          experiencePoints: character.experiencePoints,
+
+          attributes: (character.attributes as Attributes) ?? DEFAULT_ATTRIBUTES,
+          inspiration: character.inspiration,
+          proficiencyBonus: character.proficiencyBonus,
+
+          savingThrowProficiencies: (character.savingThrowProficiencies as string[]) ?? [],
+          skillProficiencies: (character.skillProficiencies as string[]) ?? [],
+
+          armorClass: character.armorClass,
+          initiativeBonus: character.initiativeBonus,
+          speed: character.speed,
           hpCurrent: character.hpCurrent,
           hpMax: character.hpMax,
-          armorClass: character.armorClass,
-          speed: character.speed,
-          proficiencyBonus: character.proficiencyBonus,
-          notes: character.notes,
-          attributes: character.attributes as {
-            strength: number;
-            dexterity: number;
-            constitution: number;
-            intelligence: number;
-            wisdom: number;
-            charisma: number;
-          },
+          hpTemp: character.hpTemp,
+          hitDiceTotal: character.hitDiceTotal,
+          hitDiceUsed: character.hitDiceUsed,
+          deathSaveSuccesses: character.deathSaveSuccesses,
+          deathSaveFailures: character.deathSaveFailures,
+
+          attacks: (character.attacks as Attack[]) ?? [],
+
+          equipment: character.equipment,
+          copperCoins: character.copperCoins,
+          silverCoins: character.silverCoins,
+          electrumCoins: character.electrumCoins,
+          goldCoins: character.goldCoins,
+          platinumCoins: character.platinumCoins,
+
+          otherProficienciesLanguages: character.otherProficienciesLanguages,
+
+          personalityTraits: character.personalityTraits,
+          ideals: character.ideals,
+          bonds: character.bonds,
+          flaws: character.flaws,
+          featuresAndTraits: character.featuresAndTraits,
+
+          age: character.age,
+          height: character.height,
+          weight: character.weight,
+          eyeColor: character.eyeColor,
+          skinColor: character.skinColor,
+          hairColor: character.hairColor,
+          appearance: character.appearance,
+          alliesOrganizations: character.alliesOrganizations,
+          additionalFeaturesAndTraits: character.additionalFeaturesAndTraits,
+          backstory: character.backstory,
+          treasure: character.treasure,
+
+          spellcastingClass: character.spellcastingClass,
+          spellcastingAbility: character.spellcastingAbility,
+          spellSaveDC: character.spellSaveDC,
+          spellAttackBonus: character.spellAttackBonus,
+          cantrips: (character.cantrips as string[]) ?? [],
+          spellSlots: (character.spellSlots as SpellSlots) ?? {},
         }}
       />
     </main>

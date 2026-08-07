@@ -34,25 +34,30 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="page">
-      <h1>Entrar</h1>
-      <form className="form" onSubmit={handleSubmit} style={{ marginTop: "1.5rem" }}>
-        <div className="field">
-          <label htmlFor="email">Email</label>
-          <input className="input" id="email" name="email" type="email" required />
-        </div>
-        <div className="field">
-          <label htmlFor="password">Senha</label>
-          <input className="input" id="password" name="password" type="password" required />
-        </div>
-        {error && <p className="error">{error}</p>}
-        <button className="button" type="submit" disabled={loading}>
-          {loading ? "Entrando..." : "Entrar"}
-        </button>
-      </form>
-      <p className="muted" style={{ marginTop: "1rem" }}>
-        Não tem conta? <Link href="/register">Cadastre-se</Link>
-      </p>
+    <main className="auth-page">
+      <div className="auth-card">
+        <h1>Entrar</h1>
+        <p className="muted" style={{ marginBottom: "1.25rem" }}>
+          Acesse suas campanhas e fichas.
+        </p>
+        <form className="form" onSubmit={handleSubmit}>
+          <div className="field">
+            <label htmlFor="email">Email</label>
+            <input className="input" id="email" name="email" type="email" required />
+          </div>
+          <div className="field">
+            <label htmlFor="password">Senha</label>
+            <input className="input" id="password" name="password" type="password" required />
+          </div>
+          {error && <p className="error">{error}</p>}
+          <button className="button" type="submit" disabled={loading}>
+            {loading ? "Entrando..." : "Entrar"}
+          </button>
+        </form>
+        <p className="muted" style={{ marginTop: "1.25rem" }}>
+          Não tem conta? <Link href="/register">Cadastre-se</Link>
+        </p>
+      </div>
     </main>
   );
 }

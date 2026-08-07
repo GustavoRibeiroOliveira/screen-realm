@@ -8,13 +8,13 @@ export function NavBar() {
 
   return (
     <header className="nav">
-      <Link href="/">
-        <strong>Screen Realm</strong>
+      <Link href="/" className="brand">
+        Screen Realm
       </Link>
       <div className="nav-links">
         {session?.user && <span className="muted">{session.user.name}</span>}
         {session?.user && (
-          <button className="button button-secondary" onClick={() => signOut({ callbackUrl: "/login" })}>
+          <button className="button button-secondary button-sm" onClick={() => signOut({ callbackUrl: "/login" })}>
             Sair
           </button>
         )}

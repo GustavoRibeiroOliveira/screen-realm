@@ -1,30 +1,7 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-
-const attributesSchema = z.object({
-  strength: z.number().int().min(1).max(30),
-  dexterity: z.number().int().min(1).max(30),
-  constitution: z.number().int().min(1).max(30),
-  intelligence: z.number().int().min(1).max(30),
-  wisdom: z.number().int().min(1).max(30),
-  charisma: z.number().int().min(1).max(30),
-});
-
-const updateCharacterSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  class: z.string().min(1).max(50).optional(),
-  race: z.string().max(50).optional(),
-  level: z.number().int().min(1).max(20).optional(),
-  hpCurrent: z.number().int().min(0).max(999).optional(),
-  hpMax: z.number().int().min(1).max(999).optional(),
-  armorClass: z.number().int().min(1).max(40).optional(),
-  speed: z.number().int().min(0).max(999).optional(),
-  proficiencyBonus: z.number().int().min(0).max(10).optional(),
-  notes: z.string().max(10000).optional(),
-  attributes: attributesSchema.optional(),
-});
+import { updateCharacterSchema } from "@/lib/characterValidation";
 
 async function canEdit(characterId: string, userId: string) {
   const character = await prisma.character.findUnique({

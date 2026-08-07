@@ -65,21 +65,78 @@ model Character {
   campaignId String
   ownerId    String
 
-  name        String
-  class       String
-  level       Int    @default(1)
-  race        String?
+  // Cabeçalho
+  name             String
+  class            String
+  level            Int     @default(1)
+  race             String?
+  background       String?
+  alignment        String?
+  experiencePoints Int     @default(0)
 
-  // Atributos base D&D 5e: { strength, dexterity, constitution, intelligence, wisdom, charisma }
-  attributes Json @default("{}")
+  // Atributos: { strength, dexterity, constitution, intelligence, wisdom, charisma }
+  attributes       Json    @default("{}")
+  inspiration      Boolean @default(false)
+  proficiencyBonus Int     @default(2)
 
-  hpCurrent    Int @default(10)
-  hpMax        Int @default(10)
-  armorClass   Int @default(10)
-  speed        Int @default(30)
-  proficiencyBonus Int @default(2)
+  // Proficiências (arrays de chaves, ex: ["strength"], ["acrobatics", "perception"])
+  savingThrowProficiencies Json @default("[]")
+  skillProficiencies       Json @default("[]")
 
-  notes     String?
+  // Combate
+  armorClass         Int     @default(10)
+  initiativeBonus    Int     @default(0)
+  speed              Int     @default(30)
+  hpCurrent          Int     @default(10)
+  hpMax              Int     @default(10)
+  hpTemp             Int     @default(0)
+  hitDiceTotal       String?
+  hitDiceUsed        Int     @default(0)
+  deathSaveSuccesses Int     @default(0)
+  deathSaveFailures  Int     @default(0)
+
+  // Ataques: [{ name, attackBonus, damage }]
+  attacks Json @default("[]")
+
+  // Equipamento e moedas
+  equipment String?
+  copperCoins   Int @default(0)
+  silverCoins   Int @default(0)
+  electrumCoins Int @default(0)
+  goldCoins     Int @default(0)
+  platinumCoins Int @default(0)
+
+  otherProficienciesLanguages String?
+
+  // Personalidade e antecedente
+  personalityTraits String?
+  ideals            String?
+  bonds             String?
+  flaws             String?
+  featuresAndTraits String?
+
+  // Aparência e história (página 2 da ficha)
+  age                         String?
+  height                      String?
+  weight                      String?
+  eyeColor                    String?
+  skinColor                   String?
+  hairColor                   String?
+  appearance                  String?
+  alliesOrganizations         String?
+  additionalFeaturesAndTraits String?
+  backstory                   String?
+  treasure                    String?
+
+  // Conjuração (página 3 da ficha)
+  spellcastingClass   String?
+  spellcastingAbility String?
+  spellSaveDC         Int?
+  spellAttackBonus    Int?
+  cantrips            Json    @default("[]")
+  // spellSlots: { "1": { total, used, spells: [{ name, prepared }] }, ..., "9": {...} }
+  spellSlots          Json    @default("{}")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
