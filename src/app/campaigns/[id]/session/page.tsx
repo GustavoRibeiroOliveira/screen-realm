@@ -66,15 +66,30 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
               Criar personagem
             </Link>
           ) : (
-            myCharacters.map((character) => (
-              <Link
-                key={character.id}
-                className="button button-secondary button-sm"
-                href={`/campaigns/${campaign.id}/characters/${character.id}`}
-              >
-                Ficha: {character.name}
-              </Link>
-            ))
+            myCharacters.map((character) => {
+              const base = `/campaigns/${campaign.id}/characters/${character.id}`;
+              return (
+                <div key={character.id} className="session-character-group">
+                  <span className="muted" style={{ fontSize: "0.72rem" }}>
+                    {character.name}
+                  </span>
+                  <div className="row" style={{ gap: "0.35rem" }}>
+                    <Link className="icon-btn" title={`Ficha de ${character.name}`} href={`${base}?tab=Principal`}>
+                      📜
+                    </Link>
+                    <Link className="icon-btn" title={`Inventário de ${character.name}`} href={`${base}?tab=Inventário`}>
+                      🎒
+                    </Link>
+                    <Link className="icon-btn" title={`Ataques de ${character.name}`} href={`${base}?tab=Principal`}>
+                      ⚔️
+                    </Link>
+                    <Link className="icon-btn" title={`Magias de ${character.name}`} href={`${base}?tab=Conjuração`}>
+                      ✨
+                    </Link>
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
       </div>

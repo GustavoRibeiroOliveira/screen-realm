@@ -132,14 +132,13 @@ model Character {
   backstory                   String?
   treasure                    String?
 
-  // Conjuração (página 3 da ficha)
-  spellcastingClass   String?
-  spellcastingAbility String?
-  spellSaveDC         Int?
-  spellAttackBonus    Int?
-  cantrips            Json    @default("[]")
+  // Conjuração (página 3 da ficha). Atributo de conjuração, CD e bônus de
+  // ataque mágico NÃO são armazenados — são sempre derivados da classe +
+  // atributos + bônus de proficiência (ver src/lib/spellcasting.ts), pra
+  // nunca ficarem desatualizados.
+  cantrips   Json @default("[]")
   // spellSlots: { "1": { total, used, spells: [{ name, prepared }] }, ..., "9": {...} }
-  spellSlots          Json    @default("{}")
+  spellSlots Json @default("{}")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

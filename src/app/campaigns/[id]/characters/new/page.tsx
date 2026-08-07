@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { ABILITIES } from "@/lib/dnd";
+import { CLASSES } from "@/data/dnd5e/classes";
 
 export default function NewCharacterPage() {
   const router = useRouter();
@@ -64,7 +65,13 @@ export default function NewCharacterPage() {
           <div className="grid-2">
             <div className="field">
               <label htmlFor="class">Classe</label>
-              <input className="input" id="class" name="class" type="text" required />
+              <select className="input" id="class" name="class" defaultValue={CLASSES[0].name} required>
+                {CLASSES.map((c) => (
+                  <option key={c.key} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="field">
               <label htmlFor="race">Raça</label>

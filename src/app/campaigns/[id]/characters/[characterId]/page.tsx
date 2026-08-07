@@ -12,8 +12,10 @@ import {
 
 export default async function CharacterPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string; characterId: string }>;
+  searchParams: Promise<{ tab?: string }>;
 }) {
   const session = await auth();
   if (!session?.user?.id) {
@@ -21,6 +23,7 @@ export default async function CharacterPage({
   }
 
   const { id: campaignId, characterId } = await params;
+  const { tab } = await searchParams;
 
   const character = await prisma.character.findUnique({
     where: { id: characterId },
@@ -45,6 +48,7 @@ export default async function CharacterPage({
       </p>
       <CharacterSheetForm
         readOnly={readOnly}
+        initialTab={tab}
         character={{
           id: character.id,
           name: character.name,
@@ -103,10 +107,6 @@ export default async function CharacterPage({
           backstory: character.backstory,
           treasure: character.treasure,
 
-          spellcastingClass: character.spellcastingClass,
-          spellcastingAbility: character.spellcastingAbility,
-          spellSaveDC: character.spellSaveDC,
-          spellAttackBonus: character.spellAttackBonus,
           cantrips: (character.cantrips as string[]) ?? [],
           spellSlots: (character.spellSlots as SpellSlots) ?? {},
         }}

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import type { SpellSlots } from "@/lib/dnd";
+import type { Attributes, SpellSlots } from "@/lib/dnd";
+import { getSpellcastingInfo } from "@/lib/spellcasting";
 
 const castRequestSchema = z.object({
   level: z.number().int().min(0).max(9),
@@ -78,10 +79,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     });
   }
 
+  const spellcasting = getSpellcastingInfo(
+    character.class,
+    character.attributes as Attributes,
+    character.proficiencyBonus
+  );
   const extras: string[] = [];
-  if (character.spellSaveDC) extras.push(`CD ${character.spellSaveDC}`);
-  if (character.spellAttackBonus !== null && character.spellAttackBonus !== undefined) {
-    extras.push(`ataque mágico ${character.spellAttackBonus >= 0 ? "+" : ""}${character.spellAttackBonus}`);
+  if (spellcasting) {
+    extras.push(`CD ${spellcasting.saveDC}`);
+    extras.push(`ataque mágico ${spellcasting.attackBonus >= 0 ? "+" : ""}${spellcasting.attackBonus}`);
   }
   const extrasText = extras.length > 0 ? ` (${extras.join(", ")})` : "";
 

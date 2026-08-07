@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { ABILITIES, SKILLS } from "@/lib/dnd";
 import { WEAPONS } from "@/data/dnd5e";
+import { CLASSES } from "@/data/dnd5e/classes";
 
 const abilityKeys = ABILITIES.map((a) => a.key) as [string, ...string[]];
 const skillKeys = SKILLS.map((s) => s.key) as [string, ...string[]];
 const weaponNames = WEAPONS.map((w) => w.name) as [string, ...string[]];
+const classNames = CLASSES.map((c) => c.name) as [string, ...string[]];
 
 export const attributesSchema = z.object({
   strength: z.number().int().min(1).max(30),
@@ -45,7 +47,7 @@ export const spellSlotsSchema = z.record(z.string(), spellSlotLevelSchema);
 
 export const createCharacterSchema = z.object({
   name: z.string().min(1).max(100),
-  class: z.string().min(1).max(50),
+  class: z.enum(classNames),
   race: z.string().max(50).optional(),
   background: z.string().max(50).optional(),
   alignment: z.string().max(50).optional(),
@@ -58,7 +60,7 @@ export const createCharacterSchema = z.object({
 
 export const updateCharacterSchema = z.object({
   name: z.string().min(1).max(100).optional(),
-  class: z.string().min(1).max(50).optional(),
+  class: z.enum(classNames).optional(),
   race: z.string().max(50).nullish(),
   background: z.string().max(50).nullish(),
   alignment: z.string().max(50).nullish(),
@@ -114,10 +116,6 @@ export const updateCharacterSchema = z.object({
   backstory: z.string().max(10000).nullish(),
   treasure: z.string().max(3000).nullish(),
 
-  spellcastingClass: z.string().max(50).nullish(),
-  spellcastingAbility: z.enum(abilityKeys).nullish(),
-  spellSaveDC: z.number().int().min(0).max(40).nullish(),
-  spellAttackBonus: z.number().int().min(-10).max(30).nullish(),
   cantrips: z.array(z.string().max(100)).max(50).optional(),
   spellSlots: spellSlotsSchema.optional(),
 });

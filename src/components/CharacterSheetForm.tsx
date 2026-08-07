@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   ABILITIES,
   SKILLS,
@@ -14,6 +14,8 @@ import {
   type SpellSlots,
 } from "@/lib/dnd";
 import { WEAPONS } from "@/data/dnd5e/weapons";
+import { CLASSES } from "@/data/dnd5e/classes";
+import { getSpellcastingInfo } from "@/lib/spellcasting";
 
 export type CharacterData = {
   id: string;
@@ -73,30 +75,34 @@ export type CharacterData = {
   backstory: string | null;
   treasure: string | null;
 
-  spellcastingClass: string | null;
-  spellcastingAbility: string | null;
-  spellSaveDC: number | null;
-  spellAttackBonus: number | null;
   cantrips: string[];
   spellSlots: SpellSlots;
 };
 
-const TABS = ["Principal", "Personalidade", "Aparência & História", "Conjuração"] as const;
+const TABS = ["Principal", "Inventário", "Personalidade", "Aparência & História", "Conjuração"] as const;
 type Tab = (typeof TABS)[number];
 
 function toggleInArray(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 }
 
+function isTab(value: string | undefined): value is Tab {
+  return !!value && (TABS as readonly string[]).includes(value);
+}
+
 export function CharacterSheetForm({
   character,
   readOnly,
+  initialTab,
 }: {
   character: CharacterData;
   readOnly: boolean;
+  initialTab?: string;
 }) {
   const [form, setForm] = useState(character);
-  const [tab, setTab] = useState<Tab>("Principal");
+  const [tab, setTab] = useState<Tab>(isTab(initialTab) ? initialTab : "Principal");
+  const [spellOptions, setSpellOptions] = useState<Record<number, string[]>>({});
+  const [spellOptionsClass, setSpellOptionsClass] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +113,33 @@ export function CharacterSheetForm({
   const [restDiceToSpend, setRestDiceToSpend] = useState(1);
   const [resting, setResting] = useState<"short" | "long" | null>(null);
   const [restResult, setRestResult] = useState<string | null>(null);
+
+  const classDefinition = CLASSES.find((c) => c.name === form.class);
+  const spellcasting = getSpellcastingInfo(form.class, form.attributes, form.proficiencyBonus);
+
+  useEffect(() => {
+    if (tab !== "Conjuração") return;
+    if (spellOptionsClass === form.class) return;
+    if (!classDefinition) return;
+
+    let cancelled = false;
+    Promise.all(
+      Array.from({ length: 10 }, (_, level) =>
+        fetch(`/api/spells?classKey=${classDefinition.key}&level=${level}`)
+          .then((r) => (r.ok ? r.json() : { names: [] }))
+          .then((data) => [level, (data.names as string[]) ?? []] as const)
+          .catch(() => [level, []] as const)
+      )
+    ).then((entries) => {
+      if (cancelled) return;
+      setSpellOptions(Object.fromEntries(entries));
+      setSpellOptionsClass(form.class);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, form.class, spellOptionsClass, classDefinition]);
 
   function set<K extends keyof CharacterData>(key: K, value: CharacterData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -387,7 +420,14 @@ export function CharacterSheetForm({
             <div className="grid-3">
               <div className="field">
                 <label htmlFor="class">Classe</label>
-                <input className="input" id="class" value={form.class} disabled={readOnly} onChange={(e) => set("class", e.target.value)} required />
+                <select className="input" id="class" value={form.class} disabled={readOnly} onChange={(e) => set("class", e.target.value)} required>
+                  {!classDefinition && <option value={form.class}>{form.class} (desconhecida)</option>}
+                  {CLASSES.map((c) => (
+                    <option key={c.key} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="field">
                 <label htmlFor="level">Nível</label>
@@ -719,87 +759,6 @@ export function CharacterSheetForm({
                 {attackResult && <p className="muted" style={{ marginTop: "0.5rem" }}>{attackResult}</p>}
               </div>
 
-              <div className="card">
-                <div className="row-between" style={{ marginBottom: "0.5rem" }}>
-                  <h3 style={{ marginBottom: 0 }}>Inventário</h3>
-                  {!readOnly && (
-                    <button type="button" className="button button-secondary button-sm" onClick={addInventoryItem}>
-                      + Item
-                    </button>
-                  )}
-                </div>
-                <table className="sheet-table">
-                  <thead>
-                    <tr>
-                      <th>Item</th>
-                      <th>Qtd</th>
-                      <th>Peso (kg)</th>
-                      <th>Categoria</th>
-                      <th>Equip.</th>
-                      {!readOnly && <th />}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {form.inventory.map((item, index) => (
-                      <tr key={index}>
-                        <td>
-                          <input className="input input-sm" value={item.name} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { name: e.target.value })} />
-                        </td>
-                        <td>
-                          <input className="input input-sm" type="number" min={0} style={{ width: 55 }} value={item.quantity} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { quantity: Number(e.target.value) })} />
-                        </td>
-                        <td>
-                          <input className="input input-sm" type="number" min={0} step={0.1} style={{ width: 65 }} value={item.weight} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { weight: Number(e.target.value) })} />
-                        </td>
-                        <td>
-                          <input className="input input-sm" value={item.category} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { category: e.target.value })} />
-                        </td>
-                        <td>
-                          <input type="checkbox" checked={item.equipped} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { equipped: e.target.checked })} />
-                        </td>
-                        {!readOnly && (
-                          <td>
-                            <button type="button" className="button button-danger button-sm" onClick={() => removeInventoryItem(index)}>
-                              ×
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {form.inventory.length === 0 && <p className="muted" style={{ marginTop: "0.5rem" }}>Nenhum item registrado.</p>}
-                <p className="muted" style={{ marginTop: "0.5rem" }}>
-                  Peso total: {form.inventory.reduce((sum, item) => sum + item.quantity * item.weight, 0).toFixed(1)} kg
-                </p>
-              </div>
-
-              <div className="card">
-                <h3 style={{ marginBottom: "0.5rem" }}>Equipamento</h3>
-                <div className="grid-3" style={{ marginBottom: "0.6rem" }}>
-                  <div className="field">
-                    <label htmlFor="copperCoins">PC</label>
-                    <input className="input" id="copperCoins" type="number" min={0} value={form.copperCoins} disabled={readOnly} onChange={(e) => set("copperCoins", Number(e.target.value))} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="silverCoins">PP</label>
-                    <input className="input" id="silverCoins" type="number" min={0} value={form.silverCoins} disabled={readOnly} onChange={(e) => set("silverCoins", Number(e.target.value))} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="electrumCoins">PE</label>
-                    <input className="input" id="electrumCoins" type="number" min={0} value={form.electrumCoins} disabled={readOnly} onChange={(e) => set("electrumCoins", Number(e.target.value))} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="goldCoins">PO</label>
-                    <input className="input" id="goldCoins" type="number" min={0} value={form.goldCoins} disabled={readOnly} onChange={(e) => set("goldCoins", Number(e.target.value))} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="platinumCoins">PL</label>
-                    <input className="input" id="platinumCoins" type="number" min={0} value={form.platinumCoins} disabled={readOnly} onChange={(e) => set("platinumCoins", Number(e.target.value))} />
-                  </div>
-                </div>
-                <textarea className="input" rows={5} placeholder="Itens, armas, mochila..." value={form.equipment ?? ""} disabled={readOnly} onChange={(e) => set("equipment", e.target.value)} />
-              </div>
             </div>
 
             {/* Coluna: características e talentos */}
@@ -809,6 +768,92 @@ export function CharacterSheetForm({
                 <textarea className="input" rows={22} value={form.featuresAndTraits ?? ""} disabled={readOnly} onChange={(e) => set("featuresAndTraits", e.target.value)} />
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {tab === "Inventário" && (
+        <div className="stack">
+          <div className="card">
+            <div className="row-between" style={{ marginBottom: "0.5rem" }}>
+              <h3 style={{ marginBottom: 0 }}>Inventário</h3>
+              {!readOnly && (
+                <button type="button" className="button button-secondary button-sm" onClick={addInventoryItem}>
+                  + Item
+                </button>
+              )}
+            </div>
+            <table className="sheet-table">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Qtd</th>
+                  <th>Peso (kg)</th>
+                  <th>Categoria</th>
+                  <th>Equip.</th>
+                  {!readOnly && <th />}
+                </tr>
+              </thead>
+              <tbody>
+                {form.inventory.map((item, index) => (
+                  <tr key={index}>
+                    <td>
+                      <input className="input input-sm" value={item.name} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { name: e.target.value })} />
+                    </td>
+                    <td>
+                      <input className="input input-sm" type="number" min={0} style={{ width: 55 }} value={item.quantity} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { quantity: Number(e.target.value) })} />
+                    </td>
+                    <td>
+                      <input className="input input-sm" type="number" min={0} step={0.1} style={{ width: 65 }} value={item.weight} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { weight: Number(e.target.value) })} />
+                    </td>
+                    <td>
+                      <input className="input input-sm" value={item.category} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { category: e.target.value })} />
+                    </td>
+                    <td>
+                      <input type="checkbox" checked={item.equipped} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { equipped: e.target.checked })} />
+                    </td>
+                    {!readOnly && (
+                      <td>
+                        <button type="button" className="button button-danger button-sm" onClick={() => removeInventoryItem(index)}>
+                          ×
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {form.inventory.length === 0 && <p className="muted" style={{ marginTop: "0.5rem" }}>Nenhum item registrado.</p>}
+            <p className="muted" style={{ marginTop: "0.5rem" }}>
+              Peso total: {form.inventory.reduce((sum, item) => sum + item.quantity * item.weight, 0).toFixed(1)} kg
+            </p>
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginBottom: "0.5rem" }}>Equipamento</h3>
+            <div className="grid-3" style={{ marginBottom: "0.6rem" }}>
+              <div className="field">
+                <label htmlFor="copperCoins">PC</label>
+                <input className="input" id="copperCoins" type="number" min={0} value={form.copperCoins} disabled={readOnly} onChange={(e) => set("copperCoins", Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label htmlFor="silverCoins">PP</label>
+                <input className="input" id="silverCoins" type="number" min={0} value={form.silverCoins} disabled={readOnly} onChange={(e) => set("silverCoins", Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label htmlFor="electrumCoins">PE</label>
+                <input className="input" id="electrumCoins" type="number" min={0} value={form.electrumCoins} disabled={readOnly} onChange={(e) => set("electrumCoins", Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label htmlFor="goldCoins">PO</label>
+                <input className="input" id="goldCoins" type="number" min={0} value={form.goldCoins} disabled={readOnly} onChange={(e) => set("goldCoins", Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label htmlFor="platinumCoins">PL</label>
+                <input className="input" id="platinumCoins" type="number" min={0} value={form.platinumCoins} disabled={readOnly} onChange={(e) => set("platinumCoins", Number(e.target.value))} />
+              </div>
+            </div>
+            <textarea className="input" rows={5} placeholder="Itens, armas, mochila..." value={form.equipment ?? ""} disabled={readOnly} onChange={(e) => set("equipment", e.target.value)} />
           </div>
         </div>
       )}
@@ -892,31 +937,29 @@ export function CharacterSheetForm({
       {tab === "Conjuração" && (
         <div className="stack">
           <div className="card">
-            <div className="grid-2">
-              <div className="field">
-                <label htmlFor="spellcastingClass">Classe conjuradora</label>
-                <input className="input" id="spellcastingClass" value={form.spellcastingClass ?? ""} disabled={readOnly} onChange={(e) => set("spellcastingClass", e.target.value)} />
-              </div>
-              <div className="field">
-                <label htmlFor="spellcastingAbility">Atributo de conjuração</label>
-                <select className="input" id="spellcastingAbility" value={form.spellcastingAbility ?? ""} disabled={readOnly} onChange={(e) => set("spellcastingAbility", e.target.value)}>
-                  <option value="">—</option>
-                  {ABILITIES.map(({ key, label }) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="spellSaveDC">CD para evitar suas magias</label>
-                <input className="input" id="spellSaveDC" type="number" value={form.spellSaveDC ?? ""} disabled={readOnly} onChange={(e) => set("spellSaveDC", e.target.value ? Number(e.target.value) : null)} />
-              </div>
-              <div className="field">
-                <label htmlFor="spellAttackBonus">Modificador de ataque mágico</label>
-                <input className="input" id="spellAttackBonus" type="number" value={form.spellAttackBonus ?? ""} disabled={readOnly} onChange={(e) => set("spellAttackBonus", e.target.value ? Number(e.target.value) : null)} />
-              </div>
+            <div className="row-between" style={{ marginBottom: "0.5rem" }}>
+              <h3 style={{ marginBottom: 0 }}>Conjuração de {form.class}</h3>
             </div>
+            {spellcasting ? (
+              <div className="grid-3">
+                <div className="stat-box">
+                  <span className="muted">Atributo de conjuração</span>
+                  <span className="stat-value" style={{ fontSize: "1rem" }}>{spellcasting.abilityLabel}</span>
+                </div>
+                <div className="stat-box">
+                  <span className="muted">CD para evitar suas magias</span>
+                  <span className="stat-value">{spellcasting.saveDC}</span>
+                </div>
+                <div className="stat-box">
+                  <span className="muted">Modificador de ataque mágico</span>
+                  <span className="stat-value">{formatModifier(spellcasting.attackBonus)}</span>
+                </div>
+              </div>
+            ) : (
+              <p className="muted">
+                {form.class} não é uma classe conjuradora na base (sem contar arquétipos/subclasses).
+              </p>
+            )}
           </div>
 
           <div className="card">
@@ -931,7 +974,15 @@ export function CharacterSheetForm({
             <div className="stack" style={{ gap: "0.4rem" }}>
               {form.cantrips.map((cantrip, index) => (
                 <div key={index} className="row">
-                  <input className="input input-sm" value={cantrip} disabled={readOnly} onChange={(e) => updateCantrip(index, e.target.value)} />
+                  <select className="input input-sm" value={cantrip} disabled={readOnly} onChange={(e) => updateCantrip(index, e.target.value)}>
+                    <option value="">— selecione —</option>
+                    {(spellOptions[0] ?? []).map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                    {cantrip && !(spellOptions[0] ?? []).includes(cantrip) && <option value={cantrip}>{cantrip}</option>}
+                  </select>
                   {!readOnly && (
                     <>
                       <button
@@ -988,12 +1039,22 @@ export function CharacterSheetForm({
                             disabled={readOnly}
                             onChange={(e) => updateSpellEntry(level, index, { prepared: e.target.checked })}
                           />
-                          <input
+                          <select
                             className="input input-sm"
                             value={spell.name}
                             disabled={readOnly}
                             onChange={(e) => updateSpellEntry(level, index, { name: e.target.value })}
-                          />
+                          >
+                            <option value="">— selecione —</option>
+                            {(spellOptions[level] ?? []).map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                            {spell.name && !(spellOptions[level] ?? []).includes(spell.name) && (
+                              <option value={spell.name}>{spell.name}</option>
+                            )}
+                          </select>
                           {!readOnly && (
                             <>
                               <button
