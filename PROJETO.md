@@ -294,14 +294,22 @@ via uma rota de API que devolve só os dados da magia buscada por nome, em vez d
 - [x] `ChatBox` renderiza eventos de sistema com ícone por tipo (🎲 ataque, ✨ conjuração, 💤 descanso) e
   destaque visual (`.chat-event`)
 
-### 4.5 — Inventário
-- [ ] Trocar o campo `equipment` (texto livre) por uma lista estruturada de itens: nome, quantidade, peso,
-  categoria, equipado (bool)
-- [ ] Cálculo de carga total (peso) — nice-to-have, não bloqueia o resto
+### 4.5 — Inventário (concluída)
+- [x] `Character.inventory`: lista estruturada de itens (nome, quantidade, peso, categoria, equipado) —
+  `equipment` continua existindo como campo livre pra anotações que não caibam num item
+- [x] Cálculo de carga total (peso) — soma quantidade × peso de cada item, exibido embaixo da tabela
+- [x] Testado no navegador: item adicionado, peso total correto, persistência confirmada
 
-### 4.6 — Tela de sessão (parte visual, decorrelacionada das regras)
-- [ ] Layout novo: grid/mapa (placeholder por agora) à esquerda, chat à direita, barra de botões para abrir
-  ficha/inventário do próprio personagem
+### 4.6 — Tela de sessão (parte visual, decorrelacionada das regras) — concluída
+- [x] Layout novo: grid/mapa (placeholder por agora) à esquerda, chat à direita, barra de botões para abrir
+  ficha do próprio personagem (rota `/campaigns/[id]/session`)
+
+## Fase 4 completa
+
+Todo o escopo original da Fase 4 (ficha inteligente) está feito: catálogo de regras extraído do livro,
+ataque com arma logado no chat, conjuração com gestão automática de espaços, descanso curto/longo
+automático, log de eventos estruturado no chat, inventário, e a tela de sessão. Próximo passo: Fase 2
+(tempo real) ou Fase 3 (grid/mapa) — o grid da tela de sessão hoje é só um placeholder estático.
 
 ### Fase 5 — Ferramentas de mestre
 - [ ] Notas de campanha (história, acontecimentos) com visibilidade mestre/jogador
