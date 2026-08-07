@@ -200,11 +200,76 @@ Próximo passo: Fase 2 (Socket.IO, presença online, chat em tempo real, rolagem
 - [ ] Arrastar e soltar token, sincronizado em tempo real pra todos
 - [ ] Mestre adiciona/remove tokens de NPC/inimigo
 
-### Fase 4 — Ficha inteligente
-- [ ] Cálculo automático de ataque/dano a partir dos atributos da ficha
-- [ ] Botão de rolagem de teste de perícia/salvamento direto da ficha
-- [ ] Inventário (itens, peso, equipar)
-- [ ] Lista de magias
+### Fase 4 — Ficha inteligente (priorizada — feita antes das Fases 2 e 3)
+
+> **Mudança de prioridade (2026-08-07):** a pedido do usuário, a Fase 4 passou a ser feita antes das Fases 2
+> (tempo real) e 3 (grid/mapa). A ideia: antes de sincronizar múltiplos jogadores em tempo real, a ficha já
+> precisa "fazer coisas" por conta própria — calcular ataque, gerenciar espaços de magia, gerenciar descanso —
+> e tudo isso deve gerar um log formatado no chat (ex: "Elenwen atacou com Machado de Batalha: 1d20+5 = 17,
+> dano 1d8+3 = 9 cortante"). Isso é essencialmente construir um pequeno "motor de regras" de D&D 5e.
+
+**Fonte de dados:** [Livro do Jogador D&D 5E em PT-BR](C:\Users\Gustavo\Downloads\dd-5e-livro-do-jogador-fundo-branco-biblioteca-c3a9lfica.pdf)
+(fornecido pelo usuário). Texto extraído via `pdftotext -enc UTF-8 -layout` para facilitar a leitura/parsing
+(poppler `pdftoppm` não está instalado nessa máquina, então a extração é por texto, não por imagem de página —
+funciona bem porque o PDF é nativamente texto, não escaneado).
+
+Mapa de linhas do texto extraído (para retomar a extração sem reler o livro do início):
+| Seção | Linhas (arquivo de texto extraído) | Páginas do livro |
+|---|---|---|
+| Cap. 3 — Classes (as 12 classes) | 2310–8575 | 45–122 |
+| Cap. 4 — Antecedentes | 8576–9769 | 123–144 |
+| Cap. 5 — Equipamento (armas ~10190–10300) | 9770–12107 | 145–164 |
+| Cap. 8 — Aventurando-se (descanso ~pág. 188) | 12108–12595 | 183–190 |
+| Cap. 9 — Combate (ataques ~pág. 195, dano ~pág. 198) | 12596–13406 | 191–200 |
+| Cap. 10 — Conjurando Magias (regras gerais) | 13407–13772 | 203–208 |
+| Cap. 11 — Magias: lista por classe | 13773–~14180 | 209–214 |
+| Cap. 11 — Magias: descrições (ordem alfabética, ~300 magias) | ~14180–20050 | 215–290 |
+| Apêndices (condições, deuses, planos, criaturas) | 20051+ | 291+ |
+
+### 4.0 — Catálogo de regras (dados estáticos, não por-campanha)
+- [ ] `src/data/dnd5e/types.ts` — tipos `WeaponDefinition`, `ClassDefinition`, `SpellDefinition` (✅ já criado)
+- [ ] `src/data/dnd5e/weapons.ts` — tabela de armas (nome, categoria, dano, tipo de dano, peso, propriedades)
+- [ ] `src/data/dnd5e/classes.ts` — as 12 classes: dado de vida, habilidade primária, salvaguardas, proficiências
+  de arma/armadura, atributo de conjuração (se caster), tabela de progressão de espaços de magia por nível,
+  lista de magias da classe
+- [ ] `src/data/dnd5e/spells.ts` — catálogo completo de magias (nome, círculo, escola, ritual, tempo de
+  conjuração, alcance, componentes, duração, concentração, descrição, "em níveis superiores", classes que
+  podem conjurar) — escopo amplo (todas as ~300 magias do livro, não só um subconjunto)
+
+### 4.1 — Ataque com arma registrada → rolagem logada no chat
+- [ ] Trocar o campo genérico `attacks` (texto livre) por uma estrutura que referencia uma arma do catálogo
+  (ou arma customizada) + bônus mágico
+- [ ] Botão "Atacar" na ficha: calcula 1d20 + modificador de habilidade (Força ou Destreza, respeitando a
+  propriedade Acuidade) + bônus de proficiência (se proficiente com a categoria da arma), rola o dado de dano,
+  posta no chat como uma mensagem de sistema formatada
+- [ ] A rolagem tem que ser feita no servidor (não confiar no número que vem do cliente)
+
+### 4.2 — Lançar magia → gasta espaço, loga no chat
+- [ ] Lista de magias conhecidas/preparadas na ficha, filtrada pelo catálogo + classe/nível do personagem
+- [ ] Botão "Conjurar" em cada magia: verifica espaço disponível no círculo certo, decrementa `spellSlots`,
+  posta no chat (nome da magia, resumo do efeito, CD de resistência ou bônus de ataque mágico se aplicável)
+- [ ] Truques (círculo 0) não gastam espaço de magia
+
+### 4.3 — Descanso curto/longo automático
+- [ ] Botão "Descanso Curto": jogador escolhe quantos Dados de Vida gastar, cada um rola (dado da classe + mod.
+  de Constituição, mínimo 1), soma no PV atual (sem passar do máximo), atualiza `hitDiceUsed`, loga no chat
+- [ ] Botão "Descanso Longo": restaura PV ao máximo, recupera metade dos Dados de Vida (mínimo 1), zera todos
+  os `spellSlots.used`, zera salvaguardas de morte, loga no chat
+- [ ] Caso especial: Bruxo (Magia de Pacto) recupera espaços de magia também no descanso curto, não só no longo
+
+### 4.4 — Log de eventos estruturado no chat
+- [ ] Novo tipo de `ChatMessage` (além de texto livre): evento de sistema com metadata estruturada (tipo:
+  ataque/dano/cura/conjuração/descanso, personagem, valores rolados) — renderizado com formatação distinta no
+  `ChatBox`
+
+### 4.5 — Inventário
+- [ ] Trocar o campo `equipment` (texto livre) por uma lista estruturada de itens: nome, quantidade, peso,
+  categoria, equipado (bool)
+- [ ] Cálculo de carga total (peso) — nice-to-have, não bloqueia o resto
+
+### 4.6 — Tela de sessão (parte visual, decorrelacionada das regras)
+- [ ] Layout novo: grid/mapa (placeholder por agora) à esquerda, chat à direita, barra de botões para abrir
+  ficha/inventário do próprio personagem
 
 ### Fase 5 — Ferramentas de mestre
 - [ ] Notas de campanha (história, acontecimentos) com visibilidade mestre/jogador

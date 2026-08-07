@@ -47,7 +47,12 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
 
   return (
     <main className="page">
-      <h1>{campaign.name}</h1>
+      <div className="row-between">
+        <h1>{campaign.name}</h1>
+        <Link className="button" href={`/campaigns/${campaign.id}/session`}>
+          Entrar na sessão
+        </Link>
+      </div>
       {campaign.description && <p className="muted">{campaign.description}</p>}
 
       {isMaster && (

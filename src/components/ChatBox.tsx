@@ -13,9 +13,11 @@ type ChatMessageData = {
 export function ChatBox({
   campaignId,
   messages,
+  variant = "compact",
 }: {
   campaignId: string;
   messages: ChatMessageData[];
+  variant?: "compact" | "fill";
 }) {
   const router = useRouter();
   const [content, setContent] = useState("");
@@ -46,40 +48,45 @@ export function ChatBox({
     router.refresh();
   }
 
+  const isFill = variant === "fill";
+
   return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <div
+      style={
+        isFill ? { display: "flex", flexDirection: "column", minHeight: 0, height: "100%" } : undefined
+      }
+    >
+      <div className="row-between">
         <h2>Chat</h2>
-        <button className="button button-secondary" onClick={() => router.refresh()}>
+        <button className="button button-secondary button-sm" onClick={() => router.refresh()}>
           Atualizar
         </button>
       </div>
 
       <div
-        className="list"
+        className="panel"
         style={{
           marginTop: "0.75rem",
-          maxHeight: 280,
           overflowY: "auto",
-          border: "1px solid rgba(128, 128, 128, 0.3)",
-          borderRadius: 8,
-          padding: "0.75rem",
+          ...(isFill ? { flex: 1, minHeight: 0 } : { maxHeight: 280 }),
         }}
       >
         {messages.length === 0 ? (
           <p className="muted">Nenhuma mensagem ainda.</p>
         ) : (
-          messages.map((message) => (
-            <div key={message.id}>
-              <span className="muted">
-                {new Date(message.createdAt).toLocaleTimeString("pt-BR", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}{" "}
-              </span>
-              <strong>{message.authorName}:</strong> {message.content}
-            </div>
-          ))
+          <div className="stack" style={{ gap: "0.4rem" }}>
+            {messages.map((message) => (
+              <div key={message.id}>
+                <span className="muted">
+                  {new Date(message.createdAt).toLocaleTimeString("pt-BR", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}{" "}
+                </span>
+                <strong>{message.authorName}:</strong> {message.content}
+              </div>
+            ))}
+          </div>
         )}
       </div>
 
