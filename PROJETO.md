@@ -266,11 +266,17 @@ vale checar contra o livro e corrigir o registro em `spells.ts`/`classes.ts` dir
 **Pendente para depois:** restringir automaticamente Força/Destreza pela propriedade "acuidade" da arma
 (hoje é escolha livre do jogador); suporte a arma customizada fora do catálogo.
 
-### 4.2 — Lançar magia → gasta espaço, loga no chat
-- [ ] Lista de magias conhecidas/preparadas na ficha, filtrada pelo catálogo + classe/nível do personagem
-- [ ] Botão "Conjurar" em cada magia: verifica espaço disponível no círculo certo, decrementa `spellSlots`,
-  posta no chat (nome da magia, resumo do efeito, CD de resistência ou bônus de ataque mágico se aplicável)
-- [ ] Truques (círculo 0) não gastam espaço de magia
+### 4.2 — Lançar magia → gasta espaço, loga no chat (concluída)
+- [x] Botão "Conjurar" em cada truque/magia da ficha (nomes continuam texto livre — não trocamos por um
+  seletor do catálogo, pra não precisar carregar as 361 magias no bundle do cliente): verifica espaço
+  disponível no círculo certo, incrementa `spellSlots.used` no servidor, posta no chat com CD/ataque mágico
+  quando preenchidos na ficha
+- [x] Truques (círculo 0) não gastam espaço de magia
+- [x] Botão desabilita automaticamente quando não há espaços disponíveis no círculo
+
+**Pendente para depois:** ligar a lista de magias da ficha ao catálogo (`src/data/dnd5e/spells.ts`) pra
+mostrar descrição/CD sugerido ao lado de cada magia, sem pagar o custo de bundle no cliente — provavelmente
+via uma rota de API que devolve só os dados da magia buscada por nome, em vez de importar o catálogo inteiro.
 
 ### 4.3 — Descanso curto/longo automático
 - [ ] Botão "Descanso Curto": jogador escolhe quantos Dados de Vida gastar, cada um rola (dado da classe + mod.
@@ -279,10 +285,12 @@ vale checar contra o livro e corrigir o registro em `spells.ts`/`classes.ts` dir
   os `spellSlots.used`, zera salvaguardas de morte, loga no chat
 - [ ] Caso especial: Bruxo (Magia de Pacto) recupera espaços de magia também no descanso curto, não só no longo
 
-### 4.4 — Log de eventos estruturado no chat
-- [ ] Novo tipo de `ChatMessage` (além de texto livre): evento de sistema com metadata estruturada (tipo:
-  ataque/dano/cura/conjuração/descanso, personagem, valores rolados) — renderizado com formatação distinta no
-  `ChatBox`
+### 4.4 — Log de eventos estruturado no chat (adiantada pelas Fases 4.1/4.2)
+- [x] `ChatMessage.type` (TEXT/SYSTEM) + `metadata` estruturada (`kind`: attack/cast/rest + detalhes) —
+  implementado junto com 4.1 e 4.2, já que ataque e conjuração já precisavam disso
+- [x] `ChatBox` renderiza eventos de sistema com ícone por tipo (🎲 ataque, ✨ conjuração, 💤 descanso) e
+  destaque visual (`.chat-event`)
+- [ ] Descanso (💤) ainda não dispara — entra junto com a Fase 4.3
 
 ### 4.5 — Inventário
 - [ ] Trocar o campo `equipment` (texto livre) por uma lista estruturada de itens: nome, quantidade, peso,
