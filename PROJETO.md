@@ -278,19 +278,21 @@ vale checar contra o livro e corrigir o registro em `spells.ts`/`classes.ts` dir
 mostrar descrição/CD sugerido ao lado de cada magia, sem pagar o custo de bundle no cliente — provavelmente
 via uma rota de API que devolve só os dados da magia buscada por nome, em vez de importar o catálogo inteiro.
 
-### 4.3 — Descanso curto/longo automático
-- [ ] Botão "Descanso Curto": jogador escolhe quantos Dados de Vida gastar, cada um rola (dado da classe + mod.
-  de Constituição, mínimo 1), soma no PV atual (sem passar do máximo), atualiza `hitDiceUsed`, loga no chat
-- [ ] Botão "Descanso Longo": restaura PV ao máximo, recupera metade dos Dados de Vida (mínimo 1), zera todos
-  os `spellSlots.used`, zera salvaguardas de morte, loga no chat
-- [ ] Caso especial: Bruxo (Magia de Pacto) recupera espaços de magia também no descanso curto, não só no longo
+### 4.3 — Descanso curto/longo automático (concluída)
+- [x] Botão "Descanso Curto": jogador escolhe quantos Dados de Vida gastar, cada um rola (dado da ficha +
+  mod. de Constituição, mínimo 1), soma no PV atual (sem passar do máximo), atualiza `hitDiceUsed`, loga
+  no chat
+- [x] Botão "Descanso Longo": restaura PV ao máximo, recupera metade dos Dados de Vida (mínimo 1), zera
+  todos os `spellSlots.used`, zera salvaguardas de morte, loga no chat
+- [x] Caso especial: Bruxo (Magia de Pacto) recupera espaços de magia também no descanso curto — detectado
+  pelo nome da classe conter "bruxo" (heurística de texto, já que `class` é campo livre na ficha)
+- [x] Testado no navegador: descanso curto e longo, valores de PV/dados de vida/espaços de magia todos
+  corretos
 
-### 4.4 — Log de eventos estruturado no chat (adiantada pelas Fases 4.1/4.2)
-- [x] `ChatMessage.type` (TEXT/SYSTEM) + `metadata` estruturada (`kind`: attack/cast/rest + detalhes) —
-  implementado junto com 4.1 e 4.2, já que ataque e conjuração já precisavam disso
+### 4.4 — Log de eventos estruturado no chat (concluída, adiantada pelas Fases 4.1/4.2)
+- [x] `ChatMessage.type` (TEXT/SYSTEM) + `metadata` estruturada (`kind`: attack/cast/rest + detalhes)
 - [x] `ChatBox` renderiza eventos de sistema com ícone por tipo (🎲 ataque, ✨ conjuração, 💤 descanso) e
   destaque visual (`.chat-event`)
-- [ ] Descanso (💤) ainda não dispara — entra junto com a Fase 4.3
 
 ### 4.5 — Inventário
 - [ ] Trocar o campo `equipment` (texto livre) por uma lista estruturada de itens: nome, quantidade, peso,
