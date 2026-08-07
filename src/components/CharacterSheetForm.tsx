@@ -102,6 +102,9 @@ export function CharacterSheetForm({
   const [attackResult, setAttackResult] = useState<string | null>(null);
   const [castingKey, setCastingKey] = useState<string | null>(null);
   const [castResult, setCastResult] = useState<string | null>(null);
+  const [restDiceToSpend, setRestDiceToSpend] = useState(1);
+  const [resting, setResting] = useState<"short" | "long" | null>(null);
+  const [restResult, setRestResult] = useState<string | null>(null);
 
   function set<K extends keyof CharacterData>(key: K, value: CharacterData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -303,6 +306,42 @@ export function CharacterSheetForm({
         return { ...prev, spellSlots: { ...prev.spellSlots, [String(level)]: { ...slot, used: slot.used + 1 } } };
       });
     }
+  }
+
+  async function handleRest(kind: "short" | "long") {
+    setResting(kind);
+    setRestResult(null);
+
+    const saved = await saveCharacter();
+    if (!saved) {
+      setResting(null);
+      setRestResult("Não foi possível salvar a ficha antes do descanso.");
+      return;
+    }
+
+    const response = await fetch(`/api/characters/${character.id}/rest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, hitDiceSpent: kind === "short" ? restDiceToSpend : undefined }),
+    });
+
+    setResting(null);
+
+    if (!response.ok) {
+      setRestResult("Não foi possível descansar.");
+      return;
+    }
+
+    const data = await response.json();
+    setRestResult(`Enviado ao chat: ${data.message.content}`);
+    setForm((prev) => ({
+      ...prev,
+      hpCurrent: data.character.hpCurrent,
+      hitDiceUsed: data.character.hitDiceUsed,
+      spellSlots: data.character.spellSlots,
+      deathSaveSuccesses: data.character.deathSaveSuccesses,
+      deathSaveFailures: data.character.deathSaveFailures,
+    }));
   }
 
   return (
@@ -515,6 +554,47 @@ export function CharacterSheetForm({
                     </div>
                   </div>
                 </div>
+                {!readOnly && (
+                  <div style={{ marginTop: "0.75rem" }}>
+                    <div className="divider" />
+                    <label className="muted" style={{ display: "block", marginBottom: "0.4rem" }}>
+                      Descanso
+                    </label>
+                    <div className="row-between">
+                      <div className="row">
+                        <span className="muted">Gastar</span>
+                        <input
+                          className="input input-sm"
+                          type="number"
+                          min={0}
+                          style={{ width: 60 }}
+                          value={restDiceToSpend}
+                          onChange={(e) => setRestDiceToSpend(Number(e.target.value))}
+                        />
+                        <span className="muted">dado(s) de vida</span>
+                      </div>
+                    </div>
+                    <div className="row" style={{ marginTop: "0.5rem" }}>
+                      <button
+                        type="button"
+                        className="button button-secondary button-sm"
+                        disabled={resting !== null}
+                        onClick={() => handleRest("short")}
+                      >
+                        {resting === "short" ? "Descansando..." : "Descanso Curto"}
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-secondary button-sm"
+                        disabled={resting !== null}
+                        onClick={() => handleRest("long")}
+                      >
+                        {resting === "long" ? "Descansando..." : "Descanso Longo"}
+                      </button>
+                    </div>
+                    {restResult && <p className="muted" style={{ marginTop: "0.5rem" }}>{restResult}</p>}
+                  </div>
+                )}
               </div>
 
               <div className="card">
