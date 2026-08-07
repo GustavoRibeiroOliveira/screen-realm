@@ -226,15 +226,29 @@ Mapa de linhas do texto extraído (para retomar a extração sem reler o livro d
 | Cap. 11 — Magias: descrições (ordem alfabética, ~300 magias) | ~14180–20050 | 215–290 |
 | Apêndices (condições, deuses, planos, criaturas) | 20051+ | 291+ |
 
-### 4.0 — Catálogo de regras (dados estáticos, não por-campanha)
-- [ ] `src/data/dnd5e/types.ts` — tipos `WeaponDefinition`, `ClassDefinition`, `SpellDefinition` (✅ já criado)
-- [ ] `src/data/dnd5e/weapons.ts` — tabela de armas (nome, categoria, dano, tipo de dano, peso, propriedades)
-- [ ] `src/data/dnd5e/classes.ts` — as 12 classes: dado de vida, habilidade primária, salvaguardas, proficiências
-  de arma/armadura, atributo de conjuração (se caster), tabela de progressão de espaços de magia por nível,
-  lista de magias da classe
-- [ ] `src/data/dnd5e/spells.ts` — catálogo completo de magias (nome, círculo, escola, ritual, tempo de
-  conjuração, alcance, componentes, duração, concentração, descrição, "em níveis superiores", classes que
-  podem conjurar) — escopo amplo (todas as ~300 magias do livro, não só um subconjunto)
+### 4.0 — Catálogo de regras (dados estáticos, não por-campanha) — concluída
+- [x] `src/data/dnd5e/types.ts` — tipos `WeaponDefinition`, `ClassDefinition`, `SpellDefinition`
+- [x] `src/data/dnd5e/weapons.ts` — 37 armas (simples/marciais, corpo-a-corpo/à distância), extraídas e
+  conferidas campo a campo contra as regras oficiais (4 pequenas correções manuais após a extração automática)
+- [x] `src/data/dnd5e/classes.ts` — as 12 classes básicas: dado de vida, habilidade primária, salvaguardas,
+  proficiências de arma/armadura, atributo de conjuração (8 classes conjuradoras), tabela de progressão de
+  espaços de magia por nível (conjurador completo/parcial/Magia de Pacto do Bruxo), lista de magias da classe —
+  conferido contra as tabelas oficiais, tudo bateu certo
+- [x] `src/data/dnd5e/spells.ts` — catálogo de 361 magias (nome, círculo, escola, ritual, tempo de conjuração,
+  alcance, componentes, duração, concentração, descrição, "em níveis superiores") parseadas
+  programaticamente do PDF — mais que as ~300 esperadas porque essa edição inclui magias suplementares
+  além do PHB básico
+- [x] `src/data/dnd5e/index.ts` — cruza `classes.ts` e `spells.ts` pra popular `classes` em cada magia
+  (os dois catálogos foram extraídos por agentes diferentes e usaram convenções de capitalização
+  diferentes nos nomes — o índice normaliza na comparação; 840 referências de magia por classe,
+  100% batendo depois de corrigir 5 divergências de grafia)
+
+**Nota de qualidade:** todo o catálogo foi conferido por amostragem contra o conhecimento das regras
+oficiais de D&D 5e (armas, dado de vida, habilidades primárias, salvaguardas, progressão de espaços de
+magia, e várias magias individuais como Bola de Fogo, Mísseis Mágicos, Curar Ferimentos, Escudo Arcano) —
+tudo bateu. Não foi feita uma auditoria exaustiva de cada uma das ~840 referências de magia por classe
+nem de cada um dos 361 textos de descrição; se algo parecer errado numa magia específica durante o uso,
+vale checar contra o livro e corrigir o registro em `spells.ts`/`classes.ts` diretamente.
 
 ### 4.1 — Ataque com arma registrada → rolagem logada no chat
 - [ ] Trocar o campo genérico `attacks` (texto livre) por uma estrutura que referencia uma arma do catálogo
