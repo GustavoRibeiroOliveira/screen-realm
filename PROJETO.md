@@ -145,20 +145,22 @@ Esse padrão (snapshot inicial via REST + deltas via WebSocket) é exatamente co
 - [x] Escolher stack definitiva (seção 3.2) e criar o repositório
 - [x] Configurar Postgres local + Prisma + estrutura de pastas do projeto
 
-### Fase 1 — MVP: conta, campanha e ficha estática (você está aqui)
+### Fase 1 — MVP: conta, campanha, ficha estática e chat (concluída)
 - [x] Autenticação (cadastro/login) — Auth.js (Credentials) + bcrypt, sessão JWT
 - [x] CRUD de campanha (criar, convidar por código, entrar)
 - [x] Ficha de personagem D&D 5e (criar/editar, sem cálculo automático ainda)
-- [ ] Chat de texto simples por campanha (sem tempo real ainda, refresh manual ok)
+- [x] Chat de texto simples por campanha (sem tempo real ainda, botão "Atualizar" faz o refresh)
 
 **Detalhes de implementação da Fase 1:**
 - Next.js 16 (App Router, TypeScript, Turbopack) em `src/`
-- Prisma 7 + PostgreSQL local via `npx prisma dev` (banco local sem precisar de Docker/instalação — ver seção 7)
-- Modelos implementados: `User`, `Campaign`, `CampaignMember`, `Character` (`prisma/schema.prisma`)
-- Auth.js v5 (beta) com provider Credentials (email/senha com bcrypt), sessão JWT, config dividida em `src/auth.config.ts` (edge-safe, usado pelo middleware) e `src/auth.ts` (com Prisma, usado nas rotas)
-- Rotas prontas: `/register`, `/login`, `/` (dashboard de campanhas), `/campaigns/new`, `/campaigns/join`, `/campaigns/[id]`, `/campaigns/[id]/characters/new`, `/campaigns/[id]/characters/[characterId]` (ficha editável)
-- Testado manualmente de ponta a ponta no navegador: cadastro → login automático → criar campanha → criar personagem → editar e salvar ficha → persistência confirmada após reload
-- Falta antes de fechar a Fase 1: chat de texto simples por campanha
+- Prisma 7 + PostgreSQL local via `npx prisma dev` (banco local sem precisar de Docker/instalação — ver seção 6)
+- Modelos implementados: `User`, `Campaign`, `CampaignMember`, `Character`, `ChatMessage` (`prisma/schema.prisma`)
+- Auth.js v5 (beta) com provider Credentials (email/senha com bcrypt), sessão JWT, config dividida em `src/auth.config.ts` (edge-safe, usado pelo `src/proxy.ts`) e `src/auth.ts` (com Prisma, usado nas rotas)
+- Proteção de rotas via `src/proxy.ts` (convenção nova do Next.js 16, substitui o antigo `middleware.ts`)
+- Rotas prontas: `/register`, `/login`, `/` (dashboard de campanhas), `/campaigns/new`, `/campaigns/join`, `/campaigns/[id]` (membros, personagens e chat), `/campaigns/[id]/characters/new`, `/campaigns/[id]/characters/[characterId]` (ficha editável)
+- Testado manualmente de ponta a ponta no navegador: cadastro → login automático → criar campanha → criar personagem → editar e salvar ficha → enviar/receber mensagens no chat → persistência confirmada após reload
+
+**Fase 1 concluída.** Próximo passo: Fase 2 (Socket.IO, presença online, chat em tempo real, rolagem de dados).
 
 ### Fase 2 — Tempo real básico
 - [ ] Servidor WebSocket (Socket.IO) com rooms por campanha
@@ -216,9 +218,9 @@ O banco local do `npx prisma dev` roda como um processo separado e persiste os d
 ## 7. Próximos passos imediatos
 
 1. ~~Confirmar a stack e criar o repositório~~ — feito.
-2. ~~Modelar o schema Prisma inicial e construir auth + campanhas + ficha estática~~ — feito (Fase 1, exceto chat).
-3. Adicionar chat de texto simples por campanha (sem tempo real ainda) pra fechar a Fase 1.
-4. Começar a Fase 2 (Socket.IO, presença online, chat em tempo real) só depois disso.
+2. ~~Construir a Fase 1 completa (auth, campanhas, ficha estática, chat)~~ — feito.
+3. Começar a Fase 2: servidor Socket.IO, presença online, chat em tempo real e rolagem de dados (`/r 1d20+5`) compartilhada.
+4. Só depois da Fase 2 estar sólida, avançar pro grid/mapa (Fase 3) — é onde a maior parte dos projetos desse tipo trava.
 
 ---
 *Última atualização: 2026-08-06.*

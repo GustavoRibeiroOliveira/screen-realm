@@ -1,8 +1,8 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 //
-// Escopo atual: Fase 1 do PROJETO.md (conta, campanha, ficha estática).
-// Entidades de tempo real/grid (Map, Token, Session, ChatMessage) entram nas Fases 2-3.
+// Escopo atual: Fase 1 do PROJETO.md (conta, campanha, ficha estática, chat simples).
+// Entidades de tempo real/grid (Map, Token, Session) entram nas Fases 2-3.
 
 generator client {
   provider = "prisma-client"
@@ -29,6 +29,7 @@ model User {
   campaignsOwned Campaign[]       @relation("CampaignMaster")
   memberships    CampaignMember[]
   characters     Character[]
+  chatMessages   ChatMessage[]
 }
 
 model Campaign {
@@ -40,9 +41,10 @@ model Campaign {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  master     User             @relation("CampaignMaster", fields: [masterId], references: [id])
-  members    CampaignMember[]
-  characters Character[]
+  master       User             @relation("CampaignMaster", fields: [masterId], references: [id])
+  members      CampaignMember[]
+  characters   Character[]
+  chatMessages ChatMessage[]
 }
 
 model CampaignMember {
@@ -83,4 +85,17 @@ model Character {
 
   campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+}
+
+model ChatMessage {
+  id         String   @id @default(cuid())
+  campaignId String
+  authorId   String
+  content    String
+  createdAt  DateTime @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  author   User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, createdAt])
 }

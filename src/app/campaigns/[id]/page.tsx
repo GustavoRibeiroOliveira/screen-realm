@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { ChatBox } from "@/components/ChatBox";
+
+const CHAT_HISTORY_LIMIT = 50;
 
 export default async function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -25,6 +28,22 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   }
 
   const isMaster = campaign.masterId === session.user.id;
+
+  const recentMessages = await prisma.chatMessage.findMany({
+    where: { campaignId: campaign.id },
+    include: { author: { select: { name: true } } },
+    orderBy: { createdAt: "desc" },
+    take: CHAT_HISTORY_LIMIT,
+  });
+  const chatMessages = recentMessages
+    .slice()
+    .reverse()
+    .map((message) => ({
+      id: message.id,
+      content: message.content,
+      createdAt: message.createdAt.toISOString(),
+      authorName: message.author.name,
+    }));
 
   return (
     <main className="page">
@@ -79,6 +98,10 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
             ))}
           </ul>
         )}
+      </section>
+
+      <section className="card">
+        <ChatBox campaignId={campaign.id} messages={chatMessages} />
       </section>
     </main>
   );
