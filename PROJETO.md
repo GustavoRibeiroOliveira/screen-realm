@@ -303,13 +303,36 @@ via uma rota de API que devolve só os dados da magia buscada por nome, em vez d
 ### 4.6 — Tela de sessão (parte visual, decorrelacionada das regras) — concluída
 - [x] Layout novo: grid/mapa (placeholder por agora) à esquerda, chat à direita, barra de botões para abrir
   ficha do próprio personagem (rota `/campaigns/[id]/session`)
+- [x] Botões trocados por ícones sem texto (📜 ficha, 🎒 inventário, ⚔️ ataque, ✨ magia) — ver 4.7
+
+### 4.7 — Correções de "inteligência" da ficha (feedback do usuário, 2026-08-07) — concluída
+
+Depois da Fase 4 "fechada", o usuário testou e apontou que a ficha não estava realmente inteligente:
+faltava dropdown de classe/magia, os campos de conjuração não se atualizavam automaticamente, e os
+ícones da tela de sessão precisavam ser só ícone (sem texto). Correções:
+
+- [x] `class` agora é um `<select>` com as 12 classes do catálogo (criação de personagem e ficha),
+  em vez de texto livre
+- [x] Atributo de conjuração, CD e bônus de ataque mágico **removidos como colunas do banco** — agora são
+  sempre derivados de classe + atributos + bônus de proficiência (`src/lib/spellcasting.ts`), somente
+  leitura na ficha, nunca podem ficar desatualizados
+- [x] Truques e magias por círculo agora são um `<select>` com as magias da lista da classe naquele
+  círculo específico, via `GET /api/spells?classKey=X&level=Y` (só nomes — o catálogo de 361 magias
+  nunca é carregado no navegador do jogador)
+- [x] Nova aba "Inventário" separada de "Principal", com deep-link via `?tab=`
+- [x] Ícones da tela de sessão sem texto (📜/🎒/⚔️/✨), preparando o vocabulário visual pra integração
+  futura com o grid (Fase 3) — hoje ⚔️ e 📜 apontam pro mesmo lugar (aba Principal, onde ficam as armas),
+  isso deve evoluir quando o grid existir
+- [x] Permissões de edição auditadas e testadas com duas contas reais (mestre + jogador) — já estavam
+  corretas, nenhum bug encontrado
 
 ## Fase 4 completa
 
-Todo o escopo original da Fase 4 (ficha inteligente) está feito: catálogo de regras extraído do livro,
-ataque com arma logado no chat, conjuração com gestão automática de espaços, descanso curto/longo
-automático, log de eventos estruturado no chat, inventário, e a tela de sessão. Próximo passo: Fase 2
-(tempo real) ou Fase 3 (grid/mapa) — o grid da tela de sessão hoje é só um placeholder estático.
+Todo o escopo original da Fase 4 (ficha inteligente) está feito, incluindo a rodada de correções da 4.7:
+catálogo de regras extraído do livro, ataque com arma logado no chat, conjuração com gestão automática de
+espaços e campos derivados da classe, descanso curto/longo automático, log de eventos estruturado no chat,
+inventário em aba própria, e a tela de sessão com ícones. Próximo passo: Fase 2 (tempo real) ou Fase 3
+(grid/mapa) — o grid da tela de sessão hoje é só um placeholder estático.
 
 ### Fase 5 — Ferramentas de mestre
 - [ ] Notas de campanha (história, acontecimentos) com visibilidade mestre/jogador
