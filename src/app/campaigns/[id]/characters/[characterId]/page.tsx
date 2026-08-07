@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
@@ -41,13 +42,17 @@ export default async function CharacterPage({
 
   return (
     <main className="page page-wide">
-      <h1>{character.name}</h1>
+      <Link href={`/campaigns/${campaignId}`} className="muted">
+        ← Voltar para a campanha
+      </Link>
+      <h1 style={{ marginTop: "0.5rem" }}>{character.name}</h1>
       <p className="muted" style={{ marginBottom: "1.5rem" }}>
-        {character.class} — nível {character.level}
+        {character.class} - nível {character.level}
         {readOnly && " (somente leitura)"}
       </p>
       <CharacterSheetForm
         readOnly={readOnly}
+        isMaster={isMaster}
         initialTab={tab}
         character={{
           id: character.id,
@@ -65,9 +70,8 @@ export default async function CharacterPage({
 
           savingThrowProficiencies: (character.savingThrowProficiencies as string[]) ?? [],
           skillProficiencies: (character.skillProficiencies as string[]) ?? [],
+          languages: (character.languages as string[]) ?? [],
 
-          armorClass: character.armorClass,
-          initiativeBonus: character.initiativeBonus,
           speed: character.speed,
           hpCurrent: character.hpCurrent,
           hpMax: character.hpMax,
@@ -79,6 +83,9 @@ export default async function CharacterPage({
 
           weapons: (character.weapons as CharacterWeapon[]) ?? [],
           inventory: (character.inventory as InventoryItem[]) ?? [],
+
+          equippedArmorName: character.equippedArmorName,
+          hasShieldEquipped: character.hasShieldEquipped,
 
           equipment: character.equipment,
           copperCoins: character.copperCoins,

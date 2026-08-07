@@ -25,7 +25,7 @@ export const weaponEntrySchema = z.object({
 });
 
 export const inventoryItemSchema = z.object({
-  name: z.string().min(1).max(100),
+  name: z.string().min(1).max(500),
   quantity: z.number().int().min(0).max(9999),
   weight: z.number().min(0).max(999),
   category: z.string().max(50),
@@ -53,9 +53,16 @@ export const createCharacterSchema = z.object({
   alignment: z.string().max(50).optional(),
   level: z.number().int().min(1).max(20).default(1),
   hpMax: z.number().int().min(1).max(999).default(10),
-  armorClass: z.number().int().min(1).max(40).default(10),
-  speed: z.number().int().min(0).max(999).default(30),
+  speed: z.number().min(0).max(999).default(9),
   attributes: attributesSchema,
+  savingThrowProficiencies: z.array(z.enum(abilityKeys)).optional(),
+  skillProficiencies: z.array(z.enum(skillKeys)).optional(),
+  languages: z.array(z.string().max(50)).max(20).optional(),
+  inventory: z.array(inventoryItemSchema).max(30).optional(),
+  goldCoins: z.number().int().min(0).optional(),
+  equippedArmorName: z.string().max(50).nullish(),
+  hasShieldEquipped: z.boolean().optional(),
+  spellSlots: spellSlotsSchema.optional(),
 });
 
 export const updateCharacterSchema = z.object({
@@ -73,10 +80,9 @@ export const updateCharacterSchema = z.object({
 
   savingThrowProficiencies: z.array(z.enum(abilityKeys)).optional(),
   skillProficiencies: z.array(z.enum(skillKeys)).optional(),
+  languages: z.array(z.string().max(50)).max(20).optional(),
 
-  armorClass: z.number().int().min(1).max(40).optional(),
-  initiativeBonus: z.number().int().min(-10).max(20).optional(),
-  speed: z.number().int().min(0).max(999).optional(),
+  speed: z.number().min(0).max(999).optional(),
   hpCurrent: z.number().int().min(0).max(999).optional(),
   hpMax: z.number().int().min(1).max(999).optional(),
   hpTemp: z.number().int().min(0).max(999).optional(),
@@ -88,6 +94,8 @@ export const updateCharacterSchema = z.object({
   weapons: z.array(weaponEntrySchema).max(30).optional(),
 
   inventory: z.array(inventoryItemSchema).max(200).optional(),
+  equippedArmorName: z.string().max(50).nullish(),
+  hasShieldEquipped: z.boolean().optional(),
 
   equipment: z.string().max(5000).nullish(),
   copperCoins: z.number().int().min(0).optional(),

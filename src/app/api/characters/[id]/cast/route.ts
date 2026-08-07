@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import type { Attributes, SpellSlots } from "@/lib/dnd";
+import { formatSpellName, type Attributes, type SpellSlots } from "@/lib/dnd";
 import { getSpellcastingInfo } from "@/lib/spellcasting";
 
 const castRequestSchema = z.object({
@@ -91,7 +91,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const extrasText = extras.length > 0 ? ` (${extras.join(", ")})` : "";
 
-  const content = `${character.name} conjurou ${spellName} (${slotInfo})${extrasText}`;
+  const content = `${character.name} conjurou ${formatSpellName(spellName)} (${slotInfo})${extrasText}`;
 
   const message = await prisma.chatMessage.create({
     data: {

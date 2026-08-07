@@ -59,11 +59,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const damage = rollDamage(weaponDef.damage, damageModifier);
   const hasDamage = weaponDef.damage.trim() !== "–";
 
-  const attackPart = `1d20${formatSignedNumber(attackBonus)} = ${attackTotal} (ataque)`;
+  const attackPart = `d20: [${attackDie}] ${formatSignedNumber(attackBonus)} = ${attackTotal}`;
   const damagePart = hasDamage
-    ? ` — dano: ${weaponDef.damage}${formatSignedNumber(damageModifier)} = ${damage.total} ${weaponDef.damageType}`
+    ? damage.rolls.length > 0
+      ? ` · dano: [${damage.rolls.join(", ")}] ${formatSignedNumber(damageModifier)} = ${damage.total} ${weaponDef.damageType}`
+      : ` · dano: ${damage.flatDamage} ${formatSignedNumber(damageModifier)} = ${damage.total} ${weaponDef.damageType}`
     : "";
-  const content = `${character.name} atacou com ${weaponDef.name}: ${attackPart}${damagePart}`;
+  const content = `${character.name} atacou com ${weaponDef.name} - ${attackPart}${damagePart}`;
 
   const message = await prisma.chatMessage.create({
     data: {

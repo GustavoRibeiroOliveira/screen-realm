@@ -326,6 +326,154 @@ faltava dropdown de classe/magia, os campos de conjuração não se atualizavam 
 - [x] Permissões de edição auditadas e testadas com duas contas reais (mestre + jogador) — já estavam
   corretas, nenhum bug encontrado
 
+### 4.8 — Criação guiada + separação ficha/sessão (feedback do usuário, 2026-08-07) — concluída
+
+Segunda rodada de feedback: raça/antecedente/alinhamento precisavam vir de listas oficiais (não texto
+livre), a ficha devia ensinar as regras sem precisar do livro, e ações dinâmicas (atacar, conjurar,
+descansar) não deveriam existir na ficha — só na tela de sessão, onde o jogo realmente acontece.
+
+- [x] `src/data/dnd5e/races.ts` (9 raças + 7 sub-raças) e `src/data/dnd5e/backgrounds.ts` (13 antecedentes)
+  extraídos do livro; raça/antecedente/alinhamento agora são `<select>` tanto na criação quanto na ficha,
+  com um painel abaixo mostrando bônus raciais, traços, perícias e característica do antecedente escolhido
+- [x] `AbilityScoreRoller` (`src/components/AbilityScoreRoller.tsx`): os 3 métodos oficiais de geração de
+  atributos do capítulo 1 (4d6 descartando o menor, conjunto padrão 15/14/13/12/10/8, compra por pontos —
+  27 pontos), com um ícone de dado 🎲 pra abrir/fechar, disponível na criação e na ficha
+- [x] Deslocamento agora é preenchido automaticamente pela raça (em metros, aceita meio-metro pra Anão/
+  Halfling/Gnomo = 7.5m) e Idade/Altura/Peso ganharam rótulos de unidade (anos/m/kg)
+- [x] Iniciativa deixou de ser um campo editável — é sempre o modificador de Destreza, calculado ao vivo
+  (coluna `Character.initiativeBonus` removida do banco)
+- [x] Conversão de moedas exibida na aba Inventário (1 PL = 10 PO = 20 PE = 100 PP = 1000 PC, etc.) ao lado
+  do valor total já convertido pra peças de ouro
+- [x] Centralização da página de criação de personagem corrigida (`display:flex; flexDirection:column;
+  alignItems:center` na `<main>`, envolvendo um container de `maxWidth: 560`)
+- [x] Botões de Atacar/Conjurar/Descanso Curto/Descanso Longo **removidos da ficha** — a ficha agora só
+  exibe os dados (arma, magia, PV) pra consulta; toda a interação de jogo migrou pra tela de sessão
+- [x] Novo componente `SessionCharacterActions` (`src/components/SessionCharacterActions.tsx`) na tela de
+  sessão: ícones ⚔️/✨/💤 abrem um painel inline por personagem que reaproveita as mesmas rotas de API
+  (`/api/characters/[id]/attack|cast|rest`) que já existiam — nenhuma lógica de regra foi duplicada
+- [x] "Resumo" de arma/magia na sessão: o painel de ataque mostra bônus de ataque + dano direto do catálogo
+  local (`weapons.ts`, já é seguro pro cliente); o painel de magia busca um resumo compacto (círculo, escola,
+  alcance, duração) via novo endpoint `GET /api/spells/detail?name=X`, sem carregar o catálogo de 361 magias
+- [x] Botão "?" (`SpellHelp`, `src/components/SpellHelp.tsx`) na ficha, ao lado de cada truque/magia
+  selecionada: busca a descrição completa sob demanda no mesmo endpoint `/api/spells/detail` — a ficha
+  ensina o que a magia faz sem precisar do livro. Armas ganharam uma linha similar na ficha (categoria,
+  custo, peso, propriedades), usando dados que já estavam no cliente
+- [x] Bug real encontrado e corrigido durante o teste: os `<input type="number">` de deslocamento (criação
+  e ficha) não tinham `step`, então o valor padrão de step (1) rejeitava silenciosamente 7.5m via validação
+  nativa do HTML5 — o formulário nunca disparava o submit e não mostrava nenhum erro visível. Corrigido com
+  `step={0.5}` nos dois lugares
+- [x] Testado de ponta a ponta no navegador (conta nova, já que o schema mudou): criação de personagem com
+  rolador de atributos, ficha de guerreiro com arma, ataque/descanso pela sessão, ficha de mago com truque,
+  conjuração pela sessão, "?" de magia na ficha, conversão de moedas — tudo funcionando e logando no chat
+
+### 4.9 — Criação automática, permissões de build e sessão flutuante (feedback do usuário, 2026-08-07) — concluída
+
+Terceira rodada de feedback: a criação de personagem ainda deixava campos manuais que deveriam ser
+automáticos (atributos, nível, PV, CA, deslocamento); a ficha deixava jogadores editarem dados de build
+(classe, raça, atributos...) que só fazem sentido o mestre corrigir; e a tela de sessão tinha emojis
+coloridos, navegava de página ao clicar nos ícones e duplicava o log de ações.
+
+- [x] Criação: atributos só podem vir do `AbilityScoreRoller` (inputs numéricos removidos); o método 4d6
+  rola os 6 valores uma única vez (botão "Rolar de novo" removido); bônus racial é somado automaticamente
+  aos atributos finais (sem depender do jogador lembrar)
+- [x] Criação: nível sempre 1 (sem input); PV máximo = máximo do dado de vida da classe + modificador de
+  Constituição, calculado automaticamente; itens do equipamento inicial do antecedente e as perícias
+  concedidas (`matchSkillKeysFromText`) são aplicados automaticamente no personagem criado
+- [x] Novo catálogo `src/data/dnd5e/armor.ts` (13 armaduras + escudo do PHB) e `src/lib/armorClass.ts`
+  (`computeArmorClass`): CA deixou de ser um número editável — é sempre 10 + Destreza sem armadura, ou a CA
+  da armadura marcada como equipada no inventário (+ escudo, se houver). Coluna `Character.armorClass`
+  removida do banco, junto com o `initiativeBonus` da rodada anterior — tudo que é regra pura nunca é
+  coluna editável, sempre derivado ao vivo (mesmo princípio já usado pra iniciativa e conjuração)
+- [x] Bônus de proficiência também deixou de ser editável — computado a partir do nível
+  (`proficiencyBonusForLevel`), igual iniciativa/CA
+- [x] Permissões de build na ficha: `CharacterSheetForm` ganhou a prop `isMaster`; classe, raça, antecedente,
+  alinhamento, nível, atributos, PV máximo e proficiências (salvaguardas/perícias) ficam bloqueados
+  (`disabled`) pro dono-jogador e livres só pro mestre — campos dinâmicos (PV atual, inventário, magias
+  preparadas, personalidade etc.) continuam editáveis pelo jogador normalmente
+- [x] Ficha ganhou link "← Voltar para a campanha" e autosave: qualquer edição dispara um PATCH debounced
+  (900ms) automaticamente, com indicador "Salvando.../Salvo" — botão manual de salvar removido. Bug
+  encontrado no processo: os handlers de "adicionar" (arma/item/truque/magia) nunca marcavam o formulário
+  como alterado, então itens novos ficavam sem salvar até outro campo ser editado — corrigido
+- [x] Tela de sessão: os 5 ícones (ficha/inventário/ataque/magia/descanso) agora ficam todos na mesma linha
+  por personagem, com ícones SVG monocromáticos (`src/components/SessionIcons.tsx`) em vez de emoji coloridos
+- [x] Painéis de ação viraram janelas flutuantes (`src/components/FloatingPanel.tsx`): `position: fixed`,
+  arrastáveis pelo cabeçalho, `resize: both` nativo (o jogador escolhe o tamanho), abrem/fecham no toggle do
+  ícone e podem ficar abertas durante a sessão inteira, sem empurrar conteúdo nem navegar de página. Ficha e
+  inventário (antes `<Link>` que navegava) agora também são painéis flutuantes com resumo somente leitura +
+  link "abrir em nova aba" pra ficha completa
+- [x] Bug real encontrado e corrigido: capturar `event.currentTarget` dentro do callback de `setState` (pra
+  posicionar o painel) retorna `null`, porque o React limpa esse campo do evento sintético depois do handler
+  retornar — precisa ler a posição antes de chamar `setState`, não dentro do callback
+- [x] Log duplicado removido: o resultado de ataque/conjuração/descanso não aparece mais dentro do painel,
+  só no chat. Mensagens reformatadas pra mostrar a rolagem bruta entre colchetes + modificador explícito
+  (ex: "d20: [7] +2 = 9", "gastou 1x d10: [10] +2 cada") em vez de só a fórmula. Nomes de magia (armazenados
+  em CAIXA ALTA no catálogo) exibidos com capitalização normal (`formatSpellName`) pra não parecer grito
+- [x] Testado de ponta a ponta com duas contas reais (mestre + jogador): criação completa com antecedente
+  aplicando item/perícia automaticamente, CA mudando ao equipar armadura, autosave confirmado via rede,
+  campos de build bloqueados pro jogador e livres pro mestre, painéis flutuantes sem redirect, chat com
+  rolagens explícitas
+
+### 4.10 — Polimento de textos, inventário inteligente e idiomas (feedback do usuário, 2026-08-07) — concluída
+
+Quarta rodada de feedback: textos redundantes na UI, itens do antecedente ainda chegavam como uma linha só
+de inventário, faltava impedir equipar duas armaduras ao mesmo tempo, e faltava uma seção de
+proficiências/idiomas com escolha real na criação (não só texto informativo).
+
+- [x] Removidos os textos "(já somado nos atributos abaixo)", "(já aplicadas)", o indicador de
+  "Salvo"/"Salvando" na ficha (autosave continua funcionando, só não fala mais nada), o rolador de
+  atributos da ficha já criada (só existe na criação agora) e os avisos "Conjurar magias/truques é feito
+  na tela de sessão" nas abas de conjuração
+- [x] `BackgroundDefinition` ganhou `equipmentItems: {name, quantity}[]` e `startingGold: number` — os 13
+  antecedentes foram todos re-mapeados item por item (em vez de uma descrição só) e o ouro da algibeira vai
+  direto pro campo de moedas, não pro inventário
+- [x] Novo catálogo `src/data/dnd5e/armor.ts` já existia (Fase 4.9); agora `updateInventoryItem` impede
+  equipar duas armaduras corporais ao mesmo tempo — marcar uma como equipada desmarca automaticamente
+  qualquer outra do mesmo tipo (corporal vs. escudo são slots independentes)
+- [x] `LANGUAGES` (16 idiomas do capítulo 4 do PHB) + `getRaceLanguageGrant`/`getBackgroundLanguageChoices`
+  (`src/lib/dnd.ts`) separam idiomas fixos de idiomas "à sua escolha" nos dados de raça/antecedente já
+  extraídos. Novo campo `Character.languages: Json`. Na criação, cada escolha de idioma vira um `<select>`
+  de verdade (ex: Acólito = 2 selects, excluindo os idiomas fixos da raça); na ficha, os idiomas aparecem
+  como selects num card "Proficiências e Idiomas" (build data — só o mestre edita depois de criado)
+- [x] Escopo definido conscientemente: proficiência de ferramentas/armas/armaduras continua como texto
+  informativo (não ganhou o mesmo mecanismo de "escolha" dos idiomas) — a maioria dos casos de antecedente
+  já é fixa, e os poucos casos de escolha (comida de subclasse, feats) não são modelados neste app
+- [x] Testado de ponta a ponta: Acólito + Anão mostrando 2 selects de idioma (excluindo Comum/Anão fixos),
+  personagem criado com 4 idiomas certos, 5 itens de inventário separados do antecedente, 15 po direto no
+  campo de moedas, e equipar duas armaduras corporais confirmado desequipando a anterior automaticamente
+
+### 4.11 — Campanha do mestre, CA por select e espaços de magia automáticos (feedback do usuário, 2026-08-07) — concluída
+
+Quinta rodada de feedback: a tela de campanha ainda não tinha nada pro mestre além dos membros/personagens,
+o mecanismo de armadura equipada (escanear o inventário) era frágil, faltava mostrar as proficiências de
+armadura/arma da classe, os painéis flutuantes da sessão abriam fora da tela em ícones à direita, e os
+espaços de magia ficavam zerados esperando preenchimento manual.
+
+- [x] Chat removido da tela de campanha (só existe na sessão agora). Nova "Área do Mestre" (só visível pro
+  mestre): campo de história da campanha (`Campaign.story`, autosave) e um gerenciador de imagens com dois
+  tipos - Grid de Batalha e Visualização (`CampaignImage`: nome, URL, tipo). Sem storage de arquivo
+  configurado ainda, então por ora a imagem é cadastrada por URL - upload de arquivo de verdade é um passo
+  futuro (Fase 3, quando o grid interativo existir de fato)
+- [x] CA deixou de escanear o inventário genérico por um item "equipado" - virou dois campos dedicados no
+  Character (`equippedArmorName`, `hasShieldEquipped`) com um select de armadura + checkbox de escudo no
+  card Equipamento da aba Inventário, exatamente como o usuário pediu. `computeArmorClass` agora recebe
+  esses dois valores direto, sem varredura nem ambiguidade sobre exclusividade
+- [x] Card "Proficiências e Idiomas" ganhou uma linha com `classDefinition.armorAndWeaponProficiencies` (ex:
+  "Mago: Nenhuma armadura. Adagas, dardos, fundas, bordões e bestas leves.") - antes esse dado só existia
+  internamente e nunca era mostrado pro jogador
+- [x] Painéis flutuantes da sessão agora abrem centralizados na viewport (`window.innerWidth/2`,
+  `window.innerHeight/2`), com um leve escalonamento por painel já aberto pra não empilhar perfeitamente -
+  antes abriam ancorados no ícone clicado e estouravam a tela em ícones da direita
+- [x] Espaços de magia do 1º nível preenchidos automaticamente na criação, direto da tabela de progressão da
+  classe (`classDefinition.spellSlotProgression`) - antes ficavam todos zerados. Painel de magias da sessão
+  agora mostra um resumo "Círculo N: X/Y espaços restantes" antes da lista de magias daquele círculo
+- [x] Textos redundantes removidos: aviso de permissão do jogador na ficha, "Ataques com esta arma são
+  feitos na tela de sessão"; e o uso de "—" (travessão) foi trocado por "-" em todo texto exibido ao usuário
+  (~36 ocorrências em 12 arquivos - comentários de código foram deixados de lado, não afetam a UI)
+- [x] Testado de ponta a ponta: área do mestre com história (autosave confirmado via rede) e imagem de grid
+  cadastrada, personagem Humano+Mago criado com 4 idiomas (1 da raça + 3 do antecedente), proficiências de
+  armadura/arma exibidas, CA mudando ao selecionar armadura no select dedicado, 2 espaços de círculo 1
+  preenchidos automaticamente, e painel flutuante de magias abrindo centralizado mostrando os espaços
+
 ## Fase 4 completa
 
 Todo o escopo original da Fase 4 (ficha inteligente) está feito, incluindo a rodada de correções da 4.7:

@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { ChatBox } from "@/components/ChatBox";
+import { SessionCharacterActions } from "@/components/SessionCharacterActions";
+import { DEFAULT_ATTRIBUTES, type Attributes, type CharacterWeapon, type InventoryItem, type SpellSlots } from "@/lib/dnd";
 
 const CHAT_HISTORY_LIMIT = 50;
 
@@ -73,20 +75,35 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                   <span className="muted" style={{ fontSize: "0.72rem" }}>
                     {character.name}
                   </span>
-                  <div className="row" style={{ gap: "0.35rem" }}>
-                    <Link className="icon-btn" title={`Ficha de ${character.name}`} href={`${base}?tab=Principal`}>
-                      📜
-                    </Link>
-                    <Link className="icon-btn" title={`Inventário de ${character.name}`} href={`${base}?tab=Inventário`}>
-                      🎒
-                    </Link>
-                    <Link className="icon-btn" title={`Ataques de ${character.name}`} href={`${base}?tab=Principal`}>
-                      ⚔️
-                    </Link>
-                    <Link className="icon-btn" title={`Magias de ${character.name}`} href={`${base}?tab=Conjuração`}>
-                      ✨
-                    </Link>
-                  </div>
+                  <SessionCharacterActions
+                    character={{
+                      id: character.id,
+                      name: character.name,
+                      class: character.class,
+                      level: character.level,
+                      race: character.race,
+                      background: character.background,
+                      alignment: character.alignment,
+                      attributes: (character.attributes as Attributes) ?? DEFAULT_ATTRIBUTES,
+                      proficiencyBonus: character.proficiencyBonus,
+                      weapons: (character.weapons as CharacterWeapon[]) ?? [],
+                      cantrips: (character.cantrips as string[]) ?? [],
+                      spellSlots: (character.spellSlots as SpellSlots) ?? {},
+                      hpCurrent: character.hpCurrent,
+                      hpMax: character.hpMax,
+                      hitDiceTotal: character.hitDiceTotal,
+                      hitDiceUsed: character.hitDiceUsed,
+                      inventory: (character.inventory as InventoryItem[]) ?? [],
+                      equippedArmorName: character.equippedArmorName,
+                      hasShieldEquipped: character.hasShieldEquipped,
+                      copperCoins: character.copperCoins,
+                      silverCoins: character.silverCoins,
+                      electrumCoins: character.electrumCoins,
+                      goldCoins: character.goldCoins,
+                      platinumCoins: character.platinumCoins,
+                      sheetUrl: `${base}?tab=Principal`,
+                    }}
+                  />
                 </div>
               );
             })

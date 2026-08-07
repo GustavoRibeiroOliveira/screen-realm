@@ -2,9 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { ChatBox } from "@/components/ChatBox";
-
-const CHAT_HISTORY_LIMIT = 50;
+import { CampaignMasterPanel } from "@/components/CampaignMasterPanel";
 
 export default async function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -19,6 +17,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
     include: {
       members: { include: { user: true } },
       characters: { include: { owner: true } },
+      images: { orderBy: { createdAt: "desc" } },
     },
   });
 
@@ -28,24 +27,6 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   }
 
   const isMaster = campaign.masterId === session.user.id;
-
-  const recentMessages = await prisma.chatMessage.findMany({
-    where: { campaignId: campaign.id },
-    include: { author: { select: { name: true } } },
-    orderBy: { createdAt: "desc" },
-    take: CHAT_HISTORY_LIMIT,
-  });
-  const chatMessages = recentMessages
-    .slice()
-    .reverse()
-    .map((message) => ({
-      id: message.id,
-      content: message.content,
-      createdAt: message.createdAt.toISOString(),
-      authorName: message.author.name,
-      type: message.type,
-      metadata: message.metadata as { kind?: string } | null,
-    }));
 
   return (
     <main className="page">
@@ -95,7 +76,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
                 <div>
                   <strong>{character.name}</strong>
                   <div className="muted">
-                    {character.class} — nível {character.level} ({character.owner.name})
+                    {character.class} - nível {character.level} ({character.owner.name})
                   </div>
                 </div>
                 <Link
@@ -110,9 +91,9 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
         )}
       </section>
 
-      <section className="card">
-        <ChatBox campaignId={campaign.id} messages={chatMessages} />
-      </section>
+      {isMaster && (
+        <CampaignMasterPanel campaignId={campaign.id} initialStory={campaign.story} images={campaign.images} />
+      )}
     </main>
   );
 }

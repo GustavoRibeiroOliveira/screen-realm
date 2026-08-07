@@ -2,6 +2,9 @@
 CREATE TYPE "CampaignRole" AS ENUM ('MASTER', 'PLAYER');
 
 -- CreateEnum
+CREATE TYPE "CampaignImageType" AS ENUM ('BATTLE_GRID', 'DISPLAY');
+
+-- CreateEnum
 CREATE TYPE "ChatMessageType" AS ENUM ('TEXT', 'SYSTEM');
 
 -- CreateTable
@@ -21,12 +24,25 @@ CREATE TABLE "Campaign" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "description" TEXT,
+    "story" TEXT,
     "inviteCode" TEXT NOT NULL,
     "masterId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "Campaign_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "CampaignImage" (
+    "id" TEXT NOT NULL,
+    "campaignId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "url" TEXT NOT NULL,
+    "type" "CampaignImageType" NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "CampaignImage_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -57,9 +73,8 @@ CREATE TABLE "Character" (
     "proficiencyBonus" INTEGER NOT NULL DEFAULT 2,
     "savingThrowProficiencies" JSONB NOT NULL DEFAULT '[]',
     "skillProficiencies" JSONB NOT NULL DEFAULT '[]',
-    "armorClass" INTEGER NOT NULL DEFAULT 10,
-    "initiativeBonus" INTEGER NOT NULL DEFAULT 0,
-    "speed" INTEGER NOT NULL DEFAULT 30,
+    "languages" JSONB NOT NULL DEFAULT '[]',
+    "speed" DOUBLE PRECISION NOT NULL DEFAULT 9,
     "hpCurrent" INTEGER NOT NULL DEFAULT 10,
     "hpMax" INTEGER NOT NULL DEFAULT 10,
     "hpTemp" INTEGER NOT NULL DEFAULT 0,
@@ -69,6 +84,8 @@ CREATE TABLE "Character" (
     "deathSaveFailures" INTEGER NOT NULL DEFAULT 0,
     "weapons" JSONB NOT NULL DEFAULT '[]',
     "inventory" JSONB NOT NULL DEFAULT '[]',
+    "equippedArmorName" TEXT,
+    "hasShieldEquipped" BOOLEAN NOT NULL DEFAULT false,
     "equipment" TEXT,
     "copperCoins" INTEGER NOT NULL DEFAULT 0,
     "silverCoins" INTEGER NOT NULL DEFAULT 0,
@@ -127,6 +144,9 @@ CREATE INDEX "ChatMessage_campaignId_createdAt_idx" ON "ChatMessage"("campaignId
 
 -- AddForeignKey
 ALTER TABLE "Campaign" ADD CONSTRAINT "Campaign_masterId_fkey" FOREIGN KEY ("masterId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CampaignImage" ADD CONSTRAINT "CampaignImage_campaignId_fkey" FOREIGN KEY ("campaignId") REFERENCES "Campaign"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "CampaignMember" ADD CONSTRAINT "CampaignMember_campaignId_fkey" FOREIGN KEY ("campaignId") REFERENCES "Campaign"("id") ON DELETE CASCADE ON UPDATE CASCADE;

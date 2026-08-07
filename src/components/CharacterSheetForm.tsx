@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import {
   ABILITIES,
+  ALIGNMENTS,
+  LANGUAGES,
   SKILLS,
   SPELL_LEVELS,
   abilityModifier,
@@ -15,7 +17,26 @@ import {
 } from "@/lib/dnd";
 import { WEAPONS } from "@/data/dnd5e/weapons";
 import { CLASSES } from "@/data/dnd5e/classes";
+import { RACES } from "@/data/dnd5e/races";
+import { BACKGROUNDS } from "@/data/dnd5e/backgrounds";
 import { getSpellcastingInfo } from "@/lib/spellcasting";
+import { computeArmorClass } from "@/lib/armorClass";
+import { ARMORS } from "@/data/dnd5e/armor";
+import { SpellHelp } from "@/components/SpellHelp";
+
+const AUTOSAVE_DELAY_MS = 900;
+
+function proficiencyBonusForLevel(level: number): number {
+  return 2 + Math.floor((Math.max(1, level) - 1) / 4);
+}
+
+const COIN_VALUES_IN_COPPER: Record<"copperCoins" | "silverCoins" | "electrumCoins" | "goldCoins" | "platinumCoins", number> = {
+  copperCoins: 1,
+  silverCoins: 10,
+  electrumCoins: 50,
+  goldCoins: 100,
+  platinumCoins: 1000,
+};
 
 export type CharacterData = {
   id: string;
@@ -33,9 +54,8 @@ export type CharacterData = {
 
   savingThrowProficiencies: string[];
   skillProficiencies: string[];
+  languages: string[];
 
-  armorClass: number;
-  initiativeBonus: number;
   speed: number;
   hpCurrent: number;
   hpMax: number;
@@ -47,6 +67,9 @@ export type CharacterData = {
 
   weapons: CharacterWeapon[];
   inventory: InventoryItem[];
+
+  equippedArmorName: string | null;
+  hasShieldEquipped: boolean;
 
   equipment: string | null;
   copperCoins: number;
@@ -93,29 +116,35 @@ function isTab(value: string | undefined): value is Tab {
 export function CharacterSheetForm({
   character,
   readOnly,
+  isMaster,
   initialTab,
 }: {
   character: CharacterData;
   readOnly: boolean;
+  isMaster: boolean;
   initialTab?: string;
 }) {
   const [form, setForm] = useState(character);
   const [tab, setTab] = useState<Tab>(isTab(initialTab) ? initialTab : "Principal");
   const [spellOptions, setSpellOptions] = useState<Record<number, string[]>>({});
   const [spellOptionsClass, setSpellOptionsClass] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attackingIndex, setAttackingIndex] = useState<number | null>(null);
-  const [attackResult, setAttackResult] = useState<string | null>(null);
-  const [castingKey, setCastingKey] = useState<string | null>(null);
-  const [castResult, setCastResult] = useState<string | null>(null);
-  const [restDiceToSpend, setRestDiceToSpend] = useState(1);
-  const [resting, setResting] = useState<"short" | "long" | null>(null);
-  const [restResult, setRestResult] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "pending" | "saving" | "saved" | "error">("idle");
+
+  // Campos de "build" (classe, raça, atributos, proficiências...) não mudam durante o jogo -
+  // só o mestre pode corrigi-los depois de criados. O jogador edita só o que é dinâmico.
+  const locked = readOnly || !isMaster;
 
   const classDefinition = CLASSES.find((c) => c.name === form.class);
-  const spellcasting = getSpellcastingInfo(form.class, form.attributes, form.proficiencyBonus);
+  // Bônus de proficiência é sempre derivado do nível - nunca editável, nunca desincroniza.
+  const proficiencyBonus = proficiencyBonusForLevel(form.level);
+  const spellcasting = getSpellcastingInfo(form.class, form.attributes, proficiencyBonus);
+  const race = RACES.find((r) => r.name === form.race);
+  const background = BACKGROUNDS.find((b) => b.name === form.background);
+  const initiativeBonus = abilityModifier(form.attributes.dexterity);
+  const armorClass = computeArmorClass(form.attributes.dexterity, form.equippedArmorName, form.hasShieldEquipped);
+  const totalCopperValue = (
+    ["copperCoins", "silverCoins", "electrumCoins", "goldCoins", "platinumCoins"] as const
+  ).reduce((sum, key) => sum + form[key] * COIN_VALUES_IN_COPPER[key], 0);
 
   useEffect(() => {
     if (tab !== "Conjuração") return;
@@ -143,21 +172,19 @@ export function CharacterSheetForm({
 
   function set<K extends keyof CharacterData>(key: K, value: CharacterData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
-    setSavedAt(null);
+    setSaveState("pending");
   }
 
   function setAttribute(key: keyof Attributes, value: number) {
     setForm((prev) => ({ ...prev, attributes: { ...prev.attributes, [key]: value } }));
-    setSavedAt(null);
+    setSaveState("pending");
   }
 
   const savingBonus = (ability: keyof Attributes) =>
-    abilityModifier(form.attributes[ability]) +
-    (form.savingThrowProficiencies.includes(ability) ? form.proficiencyBonus : 0);
+    abilityModifier(form.attributes[ability]) + (form.savingThrowProficiencies.includes(ability) ? proficiencyBonus : 0);
 
   const skillBonus = (skillKey: string, ability: keyof Attributes) =>
-    abilityModifier(form.attributes[ability]) +
-    (form.skillProficiencies.includes(skillKey) ? form.proficiencyBonus : 0);
+    abilityModifier(form.attributes[ability]) + (form.skillProficiencies.includes(skillKey) ? proficiencyBonus : 0);
 
   const passivePerception = 10 + skillBonus("perception", "wisdom");
 
@@ -166,7 +193,7 @@ export function CharacterSheetForm({
       ...prev,
       weapons: prev.weapons.map((weapon, i) => (i === index ? { ...weapon, ...patch } : weapon)),
     }));
-    setSavedAt(null);
+    setSaveState("pending");
   }
 
   function addWeapon() {
@@ -177,11 +204,12 @@ export function CharacterSheetForm({
         { weaponName: WEAPONS[0].name, ability: "strength", proficient: true, magicBonus: 0 },
       ],
     }));
+    setSaveState("pending");
   }
 
   function removeWeapon(index: number) {
     setForm((prev) => ({ ...prev, weapons: prev.weapons.filter((_, i) => i !== index) }));
-    setSavedAt(null);
+    setSaveState("pending");
   }
 
   function updateInventoryItem(index: number, patch: Partial<InventoryItem>) {
@@ -189,7 +217,7 @@ export function CharacterSheetForm({
       ...prev,
       inventory: prev.inventory.map((item, i) => (i === index ? { ...item, ...patch } : item)),
     }));
-    setSavedAt(null);
+    setSaveState("pending");
   }
 
   function addInventoryItem() {
@@ -197,11 +225,12 @@ export function CharacterSheetForm({
       ...prev,
       inventory: [...prev.inventory, { name: "", quantity: 1, weight: 0, category: "", equipped: false }],
     }));
+    setSaveState("pending");
   }
 
   function removeInventoryItem(index: number) {
     setForm((prev) => ({ ...prev, inventory: prev.inventory.filter((_, i) => i !== index) }));
-    setSavedAt(null);
+    setSaveState("pending");
   }
 
   function updateCantrip(index: number, value: string) {
@@ -209,16 +238,32 @@ export function CharacterSheetForm({
       ...prev,
       cantrips: prev.cantrips.map((c, i) => (i === index ? value : c)),
     }));
-    setSavedAt(null);
+    setSaveState("pending");
   }
 
   function addCantrip() {
     setForm((prev) => ({ ...prev, cantrips: [...prev.cantrips, ""] }));
+    setSaveState("pending");
   }
 
   function removeCantrip(index: number) {
     setForm((prev) => ({ ...prev, cantrips: prev.cantrips.filter((_, i) => i !== index) }));
-    setSavedAt(null);
+    setSaveState("pending");
+  }
+
+  function updateLanguage(index: number, value: string) {
+    setForm((prev) => ({ ...prev, languages: prev.languages.map((l, i) => (i === index ? value : l)) }));
+    setSaveState("pending");
+  }
+
+  function addLanguage() {
+    setForm((prev) => ({ ...prev, languages: [...prev.languages, ""] }));
+    setSaveState("pending");
+  }
+
+  function removeLanguage(index: number) {
+    setForm((prev) => ({ ...prev, languages: prev.languages.filter((_, i) => i !== index) }));
+    setSaveState("pending");
   }
 
   function slotFor(level: number) {
@@ -237,7 +282,7 @@ export function CharacterSheetForm({
         [String(level)]: { ...slotFrom(prev, level), ...patch },
       },
     }));
-    setSavedAt(null);
+    setSaveState("pending");
   }
 
   function updateSpellEntry(level: number, index: number, patch: Partial<SpellEntry>) {
@@ -246,7 +291,7 @@ export function CharacterSheetForm({
       const spells = slot.spells.map((s, i) => (i === index ? { ...s, ...patch } : s));
       return { ...prev, spellSlots: { ...prev.spellSlots, [String(level)]: { ...slot, spells } } };
     });
-    setSavedAt(null);
+    setSaveState("pending");
   }
 
   function addSpellEntry(level: number) {
@@ -255,6 +300,7 @@ export function CharacterSheetForm({
       const spells = [...slot.spells, { name: "", prepared: false }];
       return { ...prev, spellSlots: { ...prev.spellSlots, [String(level)]: { ...slot, spells } } };
     });
+    setSaveState("pending");
   }
 
   function removeSpellEntry(level: number, index: number) {
@@ -263,144 +309,43 @@ export function CharacterSheetForm({
       const spells = slot.spells.filter((_, i) => i !== index);
       return { ...prev, spellSlots: { ...prev.spellSlots, [String(level)]: { ...slot, spells } } };
     });
-    setSavedAt(null);
+    setSaveState("pending");
   }
 
-  async function saveCharacter(): Promise<boolean> {
-    const { id, ...payload } = form;
-    void id;
+  // Autosave: qualquer alteração marca o formulário como "pending" (ver os `setSaveState`
+  // espalhados nos handlers acima) e este efeito salva sozinho, sem precisar de um botão.
+  useEffect(() => {
+    if (readOnly || saveState !== "pending") return;
 
-    const response = await fetch(`/api/characters/${character.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    const timeout = setTimeout(async () => {
+      setSaveState("saving");
+      const { id, ...payload } = form;
+      void id;
+      payload.proficiencyBonus = proficiencyBonus;
 
-    return response.ok;
-  }
+      try {
+        const response = await fetch(`/api/characters/${character.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        setSaveState(response.ok ? "saved" : "error");
+      } catch {
+        setSaveState("error");
+      }
+    }, AUTOSAVE_DELAY_MS);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
-    setError(null);
+    return () => clearTimeout(timeout);
+  }, [form, saveState, readOnly, character.id, proficiencyBonus]);
 
-    const ok = await saveCharacter();
-
-    setSaving(false);
-
-    if (!ok) {
-      setError("Não foi possível salvar a ficha.");
-      return;
-    }
-
-    setSavedAt(Date.now());
-  }
-
-  async function handleAttack(index: number) {
-    setAttackingIndex(index);
-    setAttackResult(null);
-
-    const saved = await saveCharacter();
-    if (!saved) {
-      setAttackingIndex(null);
-      setAttackResult("Não foi possível salvar a ficha antes de atacar.");
-      return;
-    }
-
-    const response = await fetch(`/api/characters/${character.id}/attack`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ weaponIndex: index }),
-    });
-
-    setAttackingIndex(null);
-
-    if (!response.ok) {
-      setAttackResult("Não foi possível atacar.");
-      return;
-    }
-
-    const data = await response.json();
-    setAttackResult(`Enviado ao chat: ${data.message.content}`);
-  }
-
-  async function handleCast(level: number, index: number) {
-    const key = `${level}-${index}`;
-    setCastingKey(key);
-    setCastResult(null);
-
-    const saved = await saveCharacter();
-    if (!saved) {
-      setCastingKey(null);
-      setCastResult("Não foi possível salvar a ficha antes de conjurar.");
-      return;
-    }
-
-    const response = await fetch(`/api/characters/${character.id}/cast`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ level, index }),
-    });
-
-    setCastingKey(null);
-
-    if (!response.ok) {
-      const data = await response.json().catch(() => null);
-      setCastResult(
-        data?.error === "Sem espaços de magia disponíveis nesse círculo" ? data.error : "Não foi possível conjurar."
-      );
-      return;
-    }
-
-    const data = await response.json();
-    setCastResult(`Enviado ao chat: ${data.message.content}`);
-
-    if (level > 0) {
-      setForm((prev) => {
-        const slot = slotFrom(prev, level);
-        return { ...prev, spellSlots: { ...prev.spellSlots, [String(level)]: { ...slot, used: slot.used + 1 } } };
-      });
-    }
-  }
-
-  async function handleRest(kind: "short" | "long") {
-    setResting(kind);
-    setRestResult(null);
-
-    const saved = await saveCharacter();
-    if (!saved) {
-      setResting(null);
-      setRestResult("Não foi possível salvar a ficha antes do descanso.");
-      return;
-    }
-
-    const response = await fetch(`/api/characters/${character.id}/rest`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind, hitDiceSpent: kind === "short" ? restDiceToSpend : undefined }),
-    });
-
-    setResting(null);
-
-    if (!response.ok) {
-      setRestResult("Não foi possível descansar.");
-      return;
-    }
-
-    const data = await response.json();
-    setRestResult(`Enviado ao chat: ${data.message.content}`);
-    setForm((prev) => ({
-      ...prev,
-      hpCurrent: data.character.hpCurrent,
-      hitDiceUsed: data.character.hitDiceUsed,
-      spellSlots: data.character.spellSlots,
-      deathSaveSuccesses: data.character.deathSaveSuccesses,
-      deathSaveFailures: data.character.deathSaveFailures,
-    }));
-  }
+  useEffect(() => {
+    if (saveState !== "error") return;
+    const retry = setTimeout(() => setSaveState("pending"), 4000);
+    return () => clearTimeout(retry);
+  }, [saveState]);
 
   return (
-    <form onSubmit={handleSubmit}>
+    <div>
       <div className="tabs">
         {TABS.map((t) => (
           <button
@@ -420,7 +365,7 @@ export function CharacterSheetForm({
             <div className="grid-3">
               <div className="field">
                 <label htmlFor="class">Classe</label>
-                <select className="input" id="class" value={form.class} disabled={readOnly} onChange={(e) => set("class", e.target.value)} required>
+                <select className="input" id="class" value={form.class} disabled={locked} onChange={(e) => set("class", e.target.value)} required>
                   {!classDefinition && <option value={form.class}>{form.class} (desconhecida)</option>}
                   {CLASSES.map((c) => (
                     <option key={c.key} value={c.name}>
@@ -431,25 +376,83 @@ export function CharacterSheetForm({
               </div>
               <div className="field">
                 <label htmlFor="level">Nível</label>
-                <input className="input" id="level" type="number" min={1} max={20} value={form.level} disabled={readOnly} onChange={(e) => set("level", Number(e.target.value))} required />
+                <input className="input" id="level" type="number" min={1} max={20} value={form.level} disabled={locked} onChange={(e) => set("level", Number(e.target.value))} required />
               </div>
               <div className="field">
                 <label htmlFor="race">Raça</label>
-                <input className="input" id="race" value={form.race ?? ""} disabled={readOnly} onChange={(e) => set("race", e.target.value)} />
+                <select className="input" id="race" value={form.race ?? ""} disabled={locked} onChange={(e) => set("race", e.target.value)}>
+                  <option value="">-</option>
+                  {race == null && form.race && <option value={form.race}>{form.race} (desconhecida)</option>}
+                  {RACES.map((r) => (
+                    <option key={r.key} value={r.name}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="field">
                 <label htmlFor="background">Antecedente</label>
-                <input className="input" id="background" value={form.background ?? ""} disabled={readOnly} onChange={(e) => set("background", e.target.value)} />
+                <select
+                  className="input"
+                  id="background"
+                  value={form.background ?? ""}
+                  disabled={locked}
+                  onChange={(e) => set("background", e.target.value)}
+                >
+                  <option value="">-</option>
+                  {background == null && form.background && <option value={form.background}>{form.background} (desconhecido)</option>}
+                  {BACKGROUNDS.map((b) => (
+                    <option key={b.key} value={b.name}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="field">
                 <label htmlFor="alignment">Alinhamento</label>
-                <input className="input" id="alignment" value={form.alignment ?? ""} disabled={readOnly} onChange={(e) => set("alignment", e.target.value)} />
+                <select className="input" id="alignment" value={form.alignment ?? ""} disabled={locked} onChange={(e) => set("alignment", e.target.value)}>
+                  <option value="">-</option>
+                  {ALIGNMENTS.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="field">
                 <label htmlFor="experiencePoints">Pontos de experiência</label>
                 <input className="input" id="experiencePoints" type="number" min={0} value={form.experiencePoints} disabled={readOnly} onChange={(e) => set("experiencePoints", Number(e.target.value))} />
               </div>
             </div>
+            {(race || background) && (
+              <div className="panel" style={{ marginTop: "0.75rem", fontSize: "0.85rem" }}>
+                {race && (
+                  <div>
+                    <strong>{race.name}</strong> - {race.size}, deslocamento {race.speed} m, {race.languages.join(", ")}
+                    <br />
+                    <span className="muted">
+                      Bônus racial:{" "}
+                      {Object.entries(race.abilityBonuses)
+                        .map(([key, value]) => {
+                          const ability = ABILITIES.find((a) => a.key === key);
+                          return `${ability?.label ?? key} ${formatModifier(value)}`;
+                        })
+                        .join(", ")}
+                      {" · "}Traços: {race.traits.map((t) => t.name).join(", ")}
+                    </span>
+                  </div>
+                )}
+                {background && (
+                  <div style={{ marginTop: race ? "0.5rem" : 0 }}>
+                    <strong>{background.name}</strong> - {background.summary}
+                    <br />
+                    <span className="muted">
+                      Perícias: {background.skillProficiencies} · Característica: {background.featureName}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="sheet-columns">
@@ -464,29 +467,34 @@ export function CharacterSheetForm({
                     <input type="checkbox" checked={form.inspiration} disabled={readOnly} onChange={(e) => set("inspiration", e.target.checked)} />
                     Inspiração
                   </label>
-                  <div className="field" style={{ maxWidth: 110 }}>
-                    <label htmlFor="proficiencyBonus">Bônus de prof.</label>
-                    <input className="input" id="proficiencyBonus" type="number" min={0} max={10} value={form.proficiencyBonus} disabled={readOnly} onChange={(e) => set("proficiencyBonus", Number(e.target.value))} />
+                  <div className="stat-box" style={{ maxWidth: 110 }}>
+                    <span className="muted">Bônus de prof.</span>
+                    <span className="stat-value">{formatModifier(proficiencyBonus)}</span>
                   </div>
                 </div>
               </div>
 
               <div className="card">
-                <h3 style={{ marginBottom: "0.75rem" }}>Atributos</h3>
+                <div className="row-between" style={{ marginBottom: "0.75rem" }}>
+                  <h3 style={{ marginBottom: 0 }}>Atributos</h3>
+                </div>
                 <div className="grid-3">
                   {ABILITIES.map(({ key, label }) => (
                     <div key={key} className="ability-box">
                       <span className="muted">{label}</span>
                       <span className="ability-mod">{formatModifier(abilityModifier(form.attributes[key]))}</span>
-                      <input
-                        className="input ability-score-input"
-                        type="number"
-                        min={1}
-                        max={30}
-                        value={form.attributes[key]}
-                        disabled={readOnly}
-                        onChange={(e) => setAttribute(key, Number(e.target.value))}
-                      />
+                      {locked ? (
+                        <span className="stat-value">{form.attributes[key]}</span>
+                      ) : (
+                        <input
+                          className="input ability-score-input"
+                          type="number"
+                          min={1}
+                          max={30}
+                          value={form.attributes[key]}
+                          onChange={(e) => setAttribute(key, Number(e.target.value))}
+                        />
+                      )}
                     </div>
                   ))}
                 </div>
@@ -500,7 +508,7 @@ export function CharacterSheetForm({
                       <input
                         type="checkbox"
                         checked={form.savingThrowProficiencies.includes(key)}
-                        disabled={readOnly}
+                        disabled={locked}
                         onChange={() => set("savingThrowProficiencies", toggleInArray(form.savingThrowProficiencies, key))}
                       />
                       {label}
@@ -518,7 +526,7 @@ export function CharacterSheetForm({
                       <input
                         type="checkbox"
                         checked={form.skillProficiencies.includes(key)}
-                        disabled={readOnly}
+                        disabled={locked}
                         onChange={() => set("skillProficiencies", toggleInArray(form.skillProficiencies, key))}
                       />
                       {label} <span className="muted">({ABILITIES.find((a) => a.key === ability)?.label.slice(0, 3)})</span>
@@ -533,9 +541,58 @@ export function CharacterSheetForm({
                   <span className="muted">Sabedoria passiva (Percepção)</span>
                   <span className="stat-value">{passivePerception}</span>
                 </div>
+              </div>
+
+              <div className="card">
+                <h3 style={{ marginBottom: "0.5rem" }}>Proficiências e Idiomas</h3>
+                {classDefinition && (
+                  <p className="muted" style={{ fontSize: "0.85rem", marginBottom: "0.75rem" }}>
+                    Armaduras e armas ({form.class}): {classDefinition.armorAndWeaponProficiencies}
+                  </p>
+                )}
                 <div className="field">
-                  <label htmlFor="otherProficienciesLanguages">Outras proficiências e idiomas</label>
-                  <textarea className="input" id="otherProficienciesLanguages" rows={4} value={form.otherProficienciesLanguages ?? ""} disabled={readOnly} onChange={(e) => set("otherProficienciesLanguages", e.target.value)} />
+                  <label>Idiomas</label>
+                  <div className="stack" style={{ gap: "0.4rem" }}>
+                    {form.languages.map((lang, index) => (
+                      <div key={index} className="row">
+                        <select
+                          className="input input-sm"
+                          value={lang}
+                          disabled={locked}
+                          onChange={(e) => updateLanguage(index, e.target.value)}
+                        >
+                          <option value="">- selecione -</option>
+                          {LANGUAGES.map((l) => (
+                            <option key={l} value={l}>
+                              {l}
+                            </option>
+                          ))}
+                        </select>
+                        {!locked && (
+                          <button type="button" className="button button-danger button-sm" onClick={() => removeLanguage(index)}>
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {form.languages.length === 0 && <p className="muted">Nenhum idioma registrado.</p>}
+                    {!locked && (
+                      <button type="button" className="button button-secondary button-sm" onClick={addLanguage}>
+                        + Idioma
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="field" style={{ marginTop: "0.75rem" }}>
+                  <label htmlFor="otherProficienciesLanguages">Ferramentas e outras proficiências</label>
+                  <textarea
+                    className="input"
+                    id="otherProficienciesLanguages"
+                    rows={4}
+                    value={form.otherProficienciesLanguages ?? ""}
+                    disabled={locked}
+                    onChange={(e) => set("otherProficienciesLanguages", e.target.value)}
+                  />
                 </div>
               </div>
             </div>
@@ -546,17 +603,23 @@ export function CharacterSheetForm({
                 <div className="grid-3">
                   <div className="stat-box">
                     <span className="muted">CA</span>
-                    <input className="stat-value" type="number" min={1} value={form.armorClass} disabled={readOnly} onChange={(e) => set("armorClass", Number(e.target.value))} />
+                    <span className="stat-value">{armorClass.total}</span>
                   </div>
                   <div className="stat-box">
                     <span className="muted">Iniciativa</span>
-                    <input className="stat-value" type="number" value={form.initiativeBonus} disabled={readOnly} onChange={(e) => set("initiativeBonus", Number(e.target.value))} />
+                    <span className="stat-value">{formatModifier(initiativeBonus)}</span>
                   </div>
                   <div className="stat-box">
-                    <span className="muted">Deslocamento</span>
-                    <input className="stat-value" type="number" min={0} value={form.speed} disabled={readOnly} onChange={(e) => set("speed", Number(e.target.value))} />
+                    <span className="muted">Deslocamento (m)</span>
+                    <span className="stat-value">{race?.speed ?? form.speed}</span>
                   </div>
                 </div>
+                <p className="muted" style={{ fontSize: "0.75rem", marginTop: "0.5rem" }}>
+                  CA = 10 + Destreza sem armadura, ou CA da armadura equipada na aba Inventário (
+                  {armorClass.armorName ?? "nenhuma"}
+                  {armorClass.hasShield ? " + escudo" : ""}). Iniciativa = modificador de Destreza. Deslocamento vem da
+                  raça.
+                </p>
               </div>
 
               <div className="card">
@@ -564,7 +627,7 @@ export function CharacterSheetForm({
                 <div className="grid-3">
                   <div className="field">
                     <label htmlFor="hpMax">Máximo</label>
-                    <input className="input" id="hpMax" type="number" min={1} value={form.hpMax} disabled={readOnly} onChange={(e) => set("hpMax", Number(e.target.value))} />
+                    <input className="input" id="hpMax" type="number" min={1} value={form.hpMax} disabled={locked} onChange={(e) => set("hpMax", Number(e.target.value))} />
                   </div>
                   <div className="field">
                     <label htmlFor="hpCurrent">Atual</label>
@@ -616,47 +679,6 @@ export function CharacterSheetForm({
                     </div>
                   </div>
                 </div>
-                {!readOnly && (
-                  <div style={{ marginTop: "0.75rem" }}>
-                    <div className="divider" />
-                    <label className="muted" style={{ display: "block", marginBottom: "0.4rem" }}>
-                      Descanso
-                    </label>
-                    <div className="row-between">
-                      <div className="row">
-                        <span className="muted">Gastar</span>
-                        <input
-                          className="input input-sm"
-                          type="number"
-                          min={0}
-                          style={{ width: 60 }}
-                          value={restDiceToSpend}
-                          onChange={(e) => setRestDiceToSpend(Number(e.target.value))}
-                        />
-                        <span className="muted">dado(s) de vida</span>
-                      </div>
-                    </div>
-                    <div className="row" style={{ marginTop: "0.5rem" }}>
-                      <button
-                        type="button"
-                        className="button button-secondary button-sm"
-                        disabled={resting !== null}
-                        onClick={() => handleRest("short")}
-                      >
-                        {resting === "short" ? "Descansando..." : "Descanso Curto"}
-                      </button>
-                      <button
-                        type="button"
-                        className="button button-secondary button-sm"
-                        disabled={resting !== null}
-                        onClick={() => handleRest("long")}
-                      >
-                        {resting === "long" ? "Descansando..." : "Descanso Longo"}
-                      </button>
-                    </div>
-                    {restResult && <p className="muted" style={{ marginTop: "0.5rem" }}>{restResult}</p>}
-                  </div>
-                )}
               </div>
 
               <div className="card">
@@ -672,7 +694,7 @@ export function CharacterSheetForm({
                   {form.weapons.map((weapon, index) => {
                     const weaponDef = WEAPONS.find((w) => w.name === weapon.weaponName);
                     const mod = abilityModifier(form.attributes[weapon.ability]);
-                    const attackBonus = mod + (weapon.proficient ? form.proficiencyBonus : 0) + weapon.magicBonus;
+                    const attackBonus = mod + (weapon.proficient ? proficiencyBonus : 0) + weapon.magicBonus;
                     const damageMod = mod + weapon.magicBonus;
                     return (
                       <div key={index} className="panel">
@@ -732,31 +754,26 @@ export function CharacterSheetForm({
                             {weaponDef?.damageType}
                           </span>
                           {!readOnly && (
-                            <div className="row">
-                              <button
-                                type="button"
-                                className="button button-sm"
-                                disabled={attackingIndex === index}
-                                onClick={() => handleAttack(index)}
-                              >
-                                {attackingIndex === index ? "Atacando..." : "Atacar"}
-                              </button>
-                              <button
-                                type="button"
-                                className="button button-danger button-sm"
-                                onClick={() => removeWeapon(index)}
-                              >
-                                ×
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              className="button button-danger button-sm"
+                              onClick={() => removeWeapon(index)}
+                            >
+                              ×
+                            </button>
                           )}
                         </div>
+                        {weaponDef && (
+                          <p className="muted" style={{ marginTop: "0.3rem", fontSize: "0.75rem" }}>
+                            {weaponDef.category.replace(/-/g, " ")} · custo {weaponDef.cost} · peso {weaponDef.weight}
+                            {weaponDef.properties.length > 0 && <> · propriedades: {weaponDef.properties.join(", ")}</>}
+                          </p>
+                        )}
                       </div>
                     );
                   })}
                   {form.weapons.length === 0 && <p className="muted">Nenhuma arma registrada.</p>}
                 </div>
-                {attackResult && <p className="muted" style={{ marginTop: "0.5rem" }}>{attackResult}</p>}
               </div>
 
             </div>
@@ -831,6 +848,36 @@ export function CharacterSheetForm({
 
           <div className="card">
             <h3 style={{ marginBottom: "0.5rem" }}>Equipamento</h3>
+            <div className="grid-2" style={{ marginBottom: "0.6rem" }}>
+              <div className="field">
+                <label htmlFor="equippedArmorName">Armadura equipada</label>
+                <select
+                  className="input"
+                  id="equippedArmorName"
+                  value={form.equippedArmorName ?? ""}
+                  disabled={readOnly}
+                  onChange={(e) => set("equippedArmorName", e.target.value || null)}
+                >
+                  <option value="">Nenhuma</option>
+                  {ARMORS.filter((a) => a.category !== "escudo").map((a) => (
+                    <option key={a.name} value={a.name}>
+                      {a.name} (CA {a.baseAC})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label className="checkbox-row" style={{ marginTop: "1.6rem" }}>
+                  <input
+                    type="checkbox"
+                    checked={form.hasShieldEquipped}
+                    disabled={readOnly}
+                    onChange={(e) => set("hasShieldEquipped", e.target.checked)}
+                  />
+                  Escudo equipado (+2 CA)
+                </label>
+              </div>
+            </div>
             <div className="grid-3" style={{ marginBottom: "0.6rem" }}>
               <div className="field">
                 <label htmlFor="copperCoins">PC</label>
@@ -852,6 +899,14 @@ export function CharacterSheetForm({
                 <label htmlFor="platinumCoins">PL</label>
                 <input className="input" id="platinumCoins" type="number" min={0} value={form.platinumCoins} disabled={readOnly} onChange={(e) => set("platinumCoins", Number(e.target.value))} />
               </div>
+            </div>
+            <div className="panel" style={{ fontSize: "0.8rem", marginBottom: "0.75rem" }}>
+              <strong>Valor total: {(totalCopperValue / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} PO</strong>{" "}
+              <span className="muted">({totalCopperValue.toLocaleString("pt-BR")} PC)</span>
+              <br />
+              <span className="muted">
+                Conversão: 1 PL = 10 PO = 20 PE = 100 PP = 1000 PC · 1 PO = 2 PE = 10 PP = 100 PC · 1 PE = 5 PP = 50 PC · 1 PP = 10 PC
+              </span>
             </div>
             <textarea className="input" rows={5} placeholder="Itens, armas, mochila..." value={form.equipment ?? ""} disabled={readOnly} onChange={(e) => set("equipment", e.target.value)} />
           </div>
@@ -894,16 +949,16 @@ export function CharacterSheetForm({
         <div className="card">
           <div className="grid-3">
             <div className="field">
-              <label htmlFor="age">Idade</label>
+              <label htmlFor="age">Idade (anos)</label>
               <input className="input" id="age" value={form.age ?? ""} disabled={readOnly} onChange={(e) => set("age", e.target.value)} />
             </div>
             <div className="field">
-              <label htmlFor="height">Altura</label>
-              <input className="input" id="height" value={form.height ?? ""} disabled={readOnly} onChange={(e) => set("height", e.target.value)} />
+              <label htmlFor="height">Altura (m)</label>
+              <input className="input" id="height" placeholder="ex: 1,75" value={form.height ?? ""} disabled={readOnly} onChange={(e) => set("height", e.target.value)} />
             </div>
             <div className="field">
-              <label htmlFor="weight">Peso</label>
-              <input className="input" id="weight" value={form.weight ?? ""} disabled={readOnly} onChange={(e) => set("weight", e.target.value)} />
+              <label htmlFor="weight">Peso (kg)</label>
+              <input className="input" id="weight" placeholder="ex: 70" value={form.weight ?? ""} disabled={readOnly} onChange={(e) => set("weight", e.target.value)} />
             </div>
             <div className="field">
               <label htmlFor="eyeColor">Cor dos olhos</label>
@@ -975,7 +1030,7 @@ export function CharacterSheetForm({
               {form.cantrips.map((cantrip, index) => (
                 <div key={index} className="row">
                   <select className="input input-sm" value={cantrip} disabled={readOnly} onChange={(e) => updateCantrip(index, e.target.value)}>
-                    <option value="">— selecione —</option>
+                    <option value="">- selecione -</option>
                     {(spellOptions[0] ?? []).map((name) => (
                       <option key={name} value={name}>
                         {name}
@@ -983,25 +1038,15 @@ export function CharacterSheetForm({
                     ))}
                     {cantrip && !(spellOptions[0] ?? []).includes(cantrip) && <option value={cantrip}>{cantrip}</option>}
                   </select>
+                  <SpellHelp name={cantrip} />
                   {!readOnly && (
-                    <>
-                      <button
-                        type="button"
-                        className="button button-sm"
-                        disabled={!cantrip.trim() || castingKey === `0-${index}`}
-                        onClick={() => handleCast(0, index)}
-                      >
-                        {castingKey === `0-${index}` ? "..." : "Conjurar"}
-                      </button>
-                      <button type="button" className="button button-danger button-sm" onClick={() => removeCantrip(index)}>
-                        ×
-                      </button>
-                    </>
+                    <button type="button" className="button button-danger button-sm" onClick={() => removeCantrip(index)}>
+                      ×
+                    </button>
                   )}
                 </div>
               ))}
             </div>
-            {castResult && <p className="muted" style={{ marginTop: "0.5rem" }}>{castResult}</p>}
           </div>
 
           <div className="sheet-columns">
@@ -1029,8 +1074,6 @@ export function CharacterSheetForm({
                   </div>
                   <div className="stack" style={{ gap: "0.35rem" }}>
                     {slot.spells.map((spell, index) => {
-                      const key = `${level}-${index}`;
-                      const noSlotsLeft = slot.used >= slot.total;
                       return (
                         <div key={index} className="row">
                           <input
@@ -1045,7 +1088,7 @@ export function CharacterSheetForm({
                             disabled={readOnly}
                             onChange={(e) => updateSpellEntry(level, index, { name: e.target.value })}
                           >
-                            <option value="">— selecione —</option>
+                            <option value="">- selecione -</option>
                             {(spellOptions[level] ?? []).map((name) => (
                               <option key={name} value={name}>
                                 {name}
@@ -1055,21 +1098,11 @@ export function CharacterSheetForm({
                               <option value={spell.name}>{spell.name}</option>
                             )}
                           </select>
+                          <SpellHelp name={spell.name} />
                           {!readOnly && (
-                            <>
-                              <button
-                                type="button"
-                                className="button button-sm"
-                                disabled={!spell.name.trim() || noSlotsLeft || castingKey === key}
-                                title={noSlotsLeft ? "Sem espaços disponíveis" : undefined}
-                                onClick={() => handleCast(level, index)}
-                              >
-                                {castingKey === key ? "..." : "Conjurar"}
-                              </button>
-                              <button type="button" className="button button-danger button-sm" onClick={() => removeSpellEntry(level, index)}>
-                                ×
-                              </button>
-                            </>
+                            <button type="button" className="button button-danger button-sm" onClick={() => removeSpellEntry(level, index)}>
+                              ×
+                            </button>
                           )}
                         </div>
                       );
@@ -1082,15 +1115,6 @@ export function CharacterSheetForm({
         </div>
       )}
 
-      {error && <p className="error" style={{ marginTop: "1rem" }}>{error}</p>}
-      {!readOnly && (
-        <div className="row" style={{ marginTop: "1.25rem" }}>
-          <button className="button" type="submit" disabled={saving}>
-            {saving ? "Salvando..." : "Salvar ficha"}
-          </button>
-          {savedAt && <span className="muted">Salvo.</span>}
-        </div>
-      )}
-    </form>
+    </div>
   );
 }

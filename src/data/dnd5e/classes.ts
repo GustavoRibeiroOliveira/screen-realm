@@ -1,14 +1,14 @@
 /**
  * Dados mecânicos das 12 classes básicas de D&D 5e (edição em português),
  * extraídos do Livro do Jogador, Capítulo 3 (Classes) e Capítulo 11
- * (Magias — listas de magias por classe). Catálogo de referência estático,
+ * (Magias - listas de magias por classe). Catálogo de referência estático,
  * compartilhado entre todas as campanhas.
  *
  * Observação sobre subclasses conjuradoras parciais: Guerreiro (Cavaleiro
  * Arcano) e Ladino (Trapaceiro Arcano) ganham conjuração limitada através
  * de suas subclasses (arquétipos), não da classe base. Como este arquivo
  * modela apenas as classes básicas, essas magias de subclasse não estão
- * representadas aqui — `spellcastingAbility`/`spellSlotProgression` desses
+ * representadas aqui - `spellcastingAbility`/`spellSlotProgression` desses
  * duas classes ficam undefined.
  */
 
@@ -42,7 +42,7 @@ const FULL_CASTER_SLOTS: number[][] = [
   [4, 3, 3, 3, 3, 2, 2, 1, 1], // 20
 ];
 
-/** Progressão de conjurador parcial (Paladino, Patrulheiro) — começa no nível 2. */
+/** Progressão de conjurador parcial (Paladino, Patrulheiro) - começa no nível 2. */
 const HALF_CASTER_SLOTS: number[][] = [
   [0, 0, 0, 0, 0, 0, 0, 0, 0], // 1 (ainda não conjura)
   [2, 0, 0, 0, 0, 0, 0, 0, 0], // 2

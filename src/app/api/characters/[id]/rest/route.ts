@@ -3,7 +3,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { abilityModifier, type Attributes, type SpellSlots } from "@/lib/dnd";
-import { parseDiceExpression, rollDie } from "@/lib/dice";
+import { parseDiceExpression, rollDie, formatSignedNumber } from "@/lib/dice";
 
 const restRequestSchema = z.object({
   kind: z.enum(["short", "long"]),
@@ -58,13 +58,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const spend = Math.min(parsed.data.hitDiceSpent ?? 0, available);
 
     if (spend > 0 && dice) {
+      const healRolls: number[] = [];
       let healed = 0;
       for (let i = 0; i < spend; i++) {
-        healed += Math.max(1, rollDie(dice.sides) + conMod);
+        const roll = rollDie(dice.sides);
+        healRolls.push(roll);
+        healed += Math.max(1, roll + conMod);
       }
       hpCurrent = Math.min(character.hpMax, hpCurrent + healed);
       hitDiceUsed += spend;
-      messageParts.push(`gastou ${spend} dado(s) de vida e recuperou ${healed} PV (agora ${hpCurrent}/${character.hpMax})`);
+      messageParts.push(
+        `gastou ${spend}x d${dice.sides}: [${healRolls.join(", ")}] ${formatSignedNumber(conMod)} cada, recuperou ${healed} PV (agora ${hpCurrent}/${character.hpMax})`
+      );
     } else {
       messageParts.push("fez um descanso curto");
     }

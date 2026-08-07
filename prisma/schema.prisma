@@ -36,6 +36,7 @@ model Campaign {
   id          String   @id @default(cuid())
   name        String
   description String?
+  story       String?
   inviteCode  String   @unique @default(cuid())
   masterId    String
   createdAt   DateTime @default(now())
@@ -45,6 +46,23 @@ model Campaign {
   members      CampaignMember[]
   characters   Character[]
   chatMessages ChatMessage[]
+  images       CampaignImage[]
+}
+
+enum CampaignImageType {
+  BATTLE_GRID
+  DISPLAY
+}
+
+model CampaignImage {
+  id         String            @id @default(cuid())
+  campaignId String
+  name       String
+  url        String
+  type       CampaignImageType
+  createdAt  DateTime          @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 }
 
 model CampaignMember {
@@ -82,11 +100,10 @@ model Character {
   // Proficiências (arrays de chaves, ex: ["strength"], ["acrobatics", "perception"])
   savingThrowProficiencies Json @default("[]")
   skillProficiencies       Json @default("[]")
+  languages                Json @default("[]")
 
   // Combate
-  armorClass         Int     @default(10)
-  initiativeBonus    Int     @default(0)
-  speed              Int     @default(30)
+  speed              Float   @default(9)
   hpCurrent          Int     @default(10)
   hpMax              Int     @default(10)
   hpTemp             Int     @default(0)
@@ -101,6 +118,10 @@ model Character {
 
   // Inventário: [{ name, quantity, weight, category, equipped }]
   inventory Json @default("[]")
+
+  // Armadura equipada (select dedicado, nunca escaneado do inventário genérico) - CA deriva daqui
+  equippedArmorName String?
+  hasShieldEquipped Boolean @default(false)
 
   // Equipamento (anotações livres, além do inventário estruturado) e moedas
   equipment String?

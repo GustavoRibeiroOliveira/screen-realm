@@ -57,6 +57,55 @@ export const ALIGNMENTS = [
 
 export const SPELL_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
+/** Tabelas "Idiomas Padrão" e "Idiomas Exóticos" do Livro do Jogador, capítulo 4. */
+export const LANGUAGES = [
+  "Comum",
+  "Anão",
+  "Élfico",
+  "Gigante",
+  "Gnômico",
+  "Goblin",
+  "Halfling",
+  "Orc",
+  "Abissal",
+  "Celestial",
+  "Dracônico",
+  "Infernal",
+  "Primordial",
+  "Silvestre",
+  "Subcomum",
+  "Dialeto Subterrâneo",
+] as const;
+
+function extractLanguageChoiceCount(text: string): number {
+  const normalized = text.toLowerCase();
+  if (!normalized.includes("escolha")) return 0;
+  if (/\b(dois|duas)\b/.test(normalized)) return 2;
+  if (/\btr[eê]s\b/.test(normalized)) return 3;
+  return 1;
+}
+
+/**
+ * Raças guardam os idiomas fixos junto com um texto-placeholder pra escolha
+ * livre (ex: "um idioma adicional à sua escolha") na mesma lista - separa
+ * os dois pra saber quantos selects de escolha mostrar na criação.
+ */
+export function getRaceLanguageGrant(languages: string[]): { fixed: string[]; choices: number } {
+  const fixed: string[] = [];
+  let choices = 0;
+  for (const lang of languages) {
+    const count = extractLanguageChoiceCount(lang);
+    if (count > 0) choices += count;
+    else fixed.push(lang);
+  }
+  return { fixed, choices };
+}
+
+/** Antecedentes só concedem idiomas de escolha livre (nunca um idioma fixo nomeado). */
+export function getBackgroundLanguageChoices(languagesText: string | undefined): number {
+  return languagesText ? extractLanguageChoiceCount(languagesText) : 0;
+}
+
 export function abilityModifier(score: number): number {
   return Math.floor((score - 10) / 2);
 }
@@ -98,3 +147,34 @@ export type SpellSlotLevel = {
 export type SpellSlots = Partial<Record<string, SpellSlotLevel>>;
 
 export const EMPTY_SPELL_SLOT: SpellSlotLevel = { total: 0, used: 0, spells: [] };
+
+const SPELL_NAME_LOWERCASE_WORDS = new Set(["de", "da", "do", "das", "dos", "e", "em", "a", "o", "com"]);
+
+/** O catálogo guarda nomes de magia em CAIXA ALTA - deixa mais legível pra exibir no chat/painéis. */
+export function formatSpellName(name: string): string {
+  return name
+    .toLowerCase()
+    .split(" ")
+    .map((word, index) =>
+      index > 0 && SPELL_NAME_LOWERCASE_WORDS.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1)
+    )
+    .join(" ");
+}
+
+function normalizeForMatch(value: string): string {
+  return value
+    .trim()
+    .toUpperCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+}
+
+/**
+ * Antecedentes descrevem as perícias concedidas em texto livre (ex:
+ * "Intuição e Religião"). Casa esse texto com as chaves de SKILLS pra
+ * marcar a proficiência automaticamente na criação do personagem.
+ */
+export function matchSkillKeysFromText(text: string): SkillKey[] {
+  const normalizedText = normalizeForMatch(text);
+  return SKILLS.filter((skill) => normalizedText.includes(normalizeForMatch(skill.label))).map((skill) => skill.key);
+}
