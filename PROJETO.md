@@ -250,13 +250,21 @@ tudo bateu. Não foi feita uma auditoria exaustiva de cada uma das ~840 referên
 nem de cada um dos 361 textos de descrição; se algo parecer errado numa magia específica durante o uso,
 vale checar contra o livro e corrigir o registro em `spells.ts`/`classes.ts` diretamente.
 
-### 4.1 — Ataque com arma registrada → rolagem logada no chat
-- [ ] Trocar o campo genérico `attacks` (texto livre) por uma estrutura que referencia uma arma do catálogo
-  (ou arma customizada) + bônus mágico
-- [ ] Botão "Atacar" na ficha: calcula 1d20 + modificador de habilidade (Força ou Destreza, respeitando a
-  propriedade Acuidade) + bônus de proficiência (se proficiente com a categoria da arma), rola o dado de dano,
-  posta no chat como uma mensagem de sistema formatada
-- [ ] A rolagem tem que ser feita no servidor (não confiar no número que vem do cliente)
+### 4.1 — Ataque com arma registrada → rolagem logada no chat (concluída)
+- [x] `Character.weapons` (substituiu o campo genérico `attacks`): lista estruturada referenciando o catálogo
+  (`weaponName`, `ability`, `proficient`, `magicBonus`) — armas customizadas fora do catálogo ficaram de fora
+  do escopo por agora
+- [x] Botão "Atacar" na ficha: calcula 1d20 + modificador de habilidade (Força ou Destreza — escolha livre,
+  ainda não restringe automaticamente por Acuidade) + bônus de proficiência + bônus mágico, rola o dado de
+  dano da arma, posta no chat como mensagem de sistema formatada (`ChatMessage.type = ROLL`)
+- [x] Rolagem feita inteiramente no servidor (`POST /api/characters/[id]/attack`) — o cliente nunca envia o
+  resultado, só qual arma usar
+- [x] `ChatMessage` ganhou `type` (TEXT/ROLL) + `metadata` estruturada; `ChatBox` já renderiza rolagens com
+  destaque visual (🎲) — isso adianta parte da Fase 4.4
+- [x] Testado no navegador de ponta a ponta
+
+**Pendente para depois:** restringir automaticamente Força/Destreza pela propriedade "acuidade" da arma
+(hoje é escolha livre do jogador); suporte a arma customizada fora do catálogo.
 
 ### 4.2 — Lançar magia → gasta espaço, loga no chat
 - [ ] Lista de magias conhecidas/preparadas na ficha, filtrada pelo catálogo + classe/nível do personagem
