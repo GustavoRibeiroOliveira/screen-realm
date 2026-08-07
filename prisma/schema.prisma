@@ -1,0 +1,86 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+//
+// Escopo atual: Fase 1 do PROJETO.md (conta, campanha, ficha estática).
+// Entidades de tempo real/grid (Map, Token, Session, ChatMessage) entram nas Fases 2-3.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CampaignRole {
+  MASTER
+  PLAYER
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  campaignsOwned Campaign[]       @relation("CampaignMaster")
+  memberships    CampaignMember[]
+  characters     Character[]
+}
+
+model Campaign {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  inviteCode  String   @unique @default(cuid())
+  masterId    String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  master     User             @relation("CampaignMaster", fields: [masterId], references: [id])
+  members    CampaignMember[]
+  characters Character[]
+}
+
+model CampaignMember {
+  id         String       @id @default(cuid())
+  campaignId String
+  userId     String
+  role       CampaignRole @default(PLAYER)
+  joinedAt   DateTime     @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, userId])
+}
+
+model Character {
+  id         String @id @default(cuid())
+  campaignId String
+  ownerId    String
+
+  name        String
+  class       String
+  level       Int    @default(1)
+  race        String?
+
+  // Atributos base D&D 5e: { strength, dexterity, constitution, intelligence, wisdom, charisma }
+  attributes Json @default("{}")
+
+  hpCurrent    Int @default(10)
+  hpMax        Int @default(10)
+  armorClass   Int @default(10)
+  speed        Int @default(30)
+  proficiencyBonus Int @default(2)
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+}
