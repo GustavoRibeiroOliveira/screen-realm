@@ -140,16 +140,25 @@ Esse padrão (snapshot inicial via REST + deltas via WebSocket) é exatamente co
 
 ## 5. Roadmap por fases
 
-### Fase 0 — Definição (você está aqui)
+### Fase 0 — Definição
 - [x] Documento de definição do projeto (este arquivo)
-- [ ] Escolher stack definitiva (seção 3.2) e criar o repositório
-- [ ] Configurar Postgres local + Prisma + estrutura de pastas do monorepo
+- [x] Escolher stack definitiva (seção 3.2) e criar o repositório
+- [x] Configurar Postgres local + Prisma + estrutura de pastas do projeto
 
-### Fase 1 — MVP: conta, campanha e ficha estática
-- [ ] Autenticação (cadastro/login)
-- [ ] CRUD de campanha (criar, convidar por código/link, entrar)
-- [ ] Ficha de personagem D&D 5e (criar/editar, sem cálculo automático ainda)
+### Fase 1 — MVP: conta, campanha e ficha estática (você está aqui)
+- [x] Autenticação (cadastro/login) — Auth.js (Credentials) + bcrypt, sessão JWT
+- [x] CRUD de campanha (criar, convidar por código, entrar)
+- [x] Ficha de personagem D&D 5e (criar/editar, sem cálculo automático ainda)
 - [ ] Chat de texto simples por campanha (sem tempo real ainda, refresh manual ok)
+
+**Detalhes de implementação da Fase 1:**
+- Next.js 16 (App Router, TypeScript, Turbopack) em `src/`
+- Prisma 7 + PostgreSQL local via `npx prisma dev` (banco local sem precisar de Docker/instalação — ver seção 7)
+- Modelos implementados: `User`, `Campaign`, `CampaignMember`, `Character` (`prisma/schema.prisma`)
+- Auth.js v5 (beta) com provider Credentials (email/senha com bcrypt), sessão JWT, config dividida em `src/auth.config.ts` (edge-safe, usado pelo middleware) e `src/auth.ts` (com Prisma, usado nas rotas)
+- Rotas prontas: `/register`, `/login`, `/` (dashboard de campanhas), `/campaigns/new`, `/campaigns/join`, `/campaigns/[id]`, `/campaigns/[id]/characters/new`, `/campaigns/[id]/characters/[characterId]` (ficha editável)
+- Testado manualmente de ponta a ponta no navegador: cadastro → login automático → criar campanha → criar personagem → editar e salvar ficha → persistência confirmada após reload
+- Falta antes de fechar a Fase 1: chat de texto simples por campanha
 
 ### Fase 2 — Tempo real básico
 - [ ] Servidor WebSocket (Socket.IO) com rooms por campanha
@@ -182,12 +191,34 @@ Esse padrão (snapshot inicial via REST + deltas via WebSocket) é exatamente co
 - [ ] Compêndio de itens/magias/monstros
 - [ ] Responsivo para tablet
 
-## 6. Próximos passos imediatos
+## 6. Como rodar localmente
 
-1. Confirmar a stack (seção 3.2) — em particular: Socket.IO próprio vs. Supabase Realtime.
-2. Criar o repositório e inicializar o projeto Next.js + TypeScript.
-3. Modelar o schema Prisma inicial com as entidades da seção 3.3 (só User, Campaign, CampaignMember, Character pra começar).
-4. Construir a Fase 1 de ponta a ponta antes de tocar em qualquer coisa de tempo real ou grid.
+```bash
+# 1. Instalar dependências (uma vez)
+npm install
+
+# 2. Subir o Postgres local do Prisma (deixa rodando em background)
+npx prisma dev -d
+
+# 3. Aplicar migrations (só quando o schema mudar)
+npx prisma migrate dev
+
+# 4. Rodar o servidor Next.js
+npm run dev
+```
+
+Abra `http://localhost:3000`. Variáveis de ambiente ficam em `.env` (não commitado): `DATABASE_URL` (aponta pro Postgres local do `prisma dev`) e `AUTH_SECRET`.
+
+O banco local do `npx prisma dev` roda como um processo separado e persiste os dados em disco entre reinícios do `npm run dev` — mas se você reiniciar a máquina ou matar o processo, rode `npx prisma dev -d` de novo antes de `npm run dev`. Use `npx prisma dev ls` para ver se já está rodando.
+
+**Nota sobre produção:** este setup local (`prisma dev`) é só para desenvolvimento. Antes de colocar no ar pros seus amigos, será preciso um Postgres hospedado (Neon, Supabase, Railway ou Prisma Postgres via `npx create-db`) e apontar o `DATABASE_URL` de produção pra ele.
+
+## 7. Próximos passos imediatos
+
+1. ~~Confirmar a stack e criar o repositório~~ — feito.
+2. ~~Modelar o schema Prisma inicial e construir auth + campanhas + ficha estática~~ — feito (Fase 1, exceto chat).
+3. Adicionar chat de texto simples por campanha (sem tempo real ainda) pra fechar a Fase 1.
+4. Começar a Fase 2 (Socket.IO, presença online, chat em tempo real) só depois disso.
 
 ---
 *Última atualização: 2026-08-06.*
