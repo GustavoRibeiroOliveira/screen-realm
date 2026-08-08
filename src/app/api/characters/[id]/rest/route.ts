@@ -2,12 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { abilityModifier, type Attributes, type SpellSlots } from "@/lib/dnd";
-import { parseDiceExpression, rollDie, formatSignedNumber } from "@/lib/dice";
+import { parseDiceExpression } from "@/lib/dice";
+import type { SpellSlots } from "@/lib/dnd";
+import { logChatMessage } from "@/lib/chat";
 
 const restRequestSchema = z.object({
   kind: z.enum(["short", "long"]),
-  hitDiceSpent: z.number().int().min(0).max(20).optional(),
 });
 
 function isWarlock(className: string): boolean {
@@ -41,38 +41,31 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const attributes = character.attributes as Attributes;
-  const conMod = abilityModifier(attributes.constitution);
+  if (parsed.data.kind === "short" && !character.shortRestAvailable) {
+    return NextResponse.json(
+      { error: "Descanso curto já usado - só disponível novamente depois de um descanso longo" },
+      { status: 400 }
+    );
+  }
+
   const dice = character.hitDiceTotal ? parseDiceExpression(character.hitDiceTotal) : null;
   const spellSlots = (character.spellSlots as SpellSlots) ?? {};
 
   let hpCurrent = character.hpCurrent;
   let hitDiceUsed = character.hitDiceUsed;
+  let shortRestAvailable = character.shortRestAvailable;
   let deathSaveSuccesses = character.deathSaveSuccesses;
   let deathSaveFailures = character.deathSaveFailures;
   let newSpellSlots = spellSlots;
   const messageParts: string[] = [];
 
   if (parsed.data.kind === "short") {
-    const available = dice ? Math.max(0, dice.count - hitDiceUsed) : 0;
-    const spend = Math.min(parsed.data.hitDiceSpent ?? 0, available);
-
-    if (spend > 0 && dice) {
-      const healRolls: number[] = [];
-      let healed = 0;
-      for (let i = 0; i < spend; i++) {
-        const roll = rollDie(dice.sides);
-        healRolls.push(roll);
-        healed += Math.max(1, roll + conMod);
-      }
-      hpCurrent = Math.min(character.hpMax, hpCurrent + healed);
-      hitDiceUsed += spend;
-      messageParts.push(
-        `gastou ${spend}x d${dice.sides}: [${healRolls.join(", ")}] ${formatSignedNumber(conMod)} cada, recuperou ${healed} PV (agora ${hpCurrent}/${character.hpMax})`
-      );
-    } else {
-      messageParts.push("fez um descanso curto");
-    }
+    // Regra da mesa: descanso curto cura metade do PV máximo (sem gastar dado de vida) e só
+    // pode ser usado uma vez até o próximo descanso longo.
+    const healed = Math.floor(character.hpMax / 2);
+    hpCurrent = Math.min(character.hpMax, character.hpCurrent + healed);
+    shortRestAvailable = false;
+    messageParts.push(`recuperou ${healed} PV (agora ${hpCurrent}/${character.hpMax})`);
 
     if (isWarlock(character.class)) {
       newSpellSlots = Object.fromEntries(
@@ -82,6 +75,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
   } else {
     hpCurrent = character.hpMax;
+    shortRestAvailable = true;
     if (dice) {
       const recovered = Math.max(1, Math.floor(dice.count / 2));
       hitDiceUsed = Math.max(0, hitDiceUsed - recovered);
@@ -92,7 +86,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     newSpellSlots = Object.fromEntries(
       Object.entries(spellSlots).map(([level, slot]) => [level, slot ? { ...slot, used: 0 } : slot])
     );
-    messageParts.push("todos os espaços de magia renovados");
+    messageParts.push("todos os espaços de magia renovados", "descanso curto disponível novamente");
     deathSaveSuccesses = 0;
     deathSaveFailures = 0;
   }
@@ -102,6 +96,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     data: {
       hpCurrent,
       hitDiceUsed,
+      shortRestAvailable,
       spellSlots: newSpellSlots,
       deathSaveSuccesses,
       deathSaveFailures,
@@ -111,14 +106,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const restLabel = parsed.data.kind === "short" ? "descanso curto" : "descanso longo";
   const content = `${character.name} fez um ${restLabel}: ${messageParts.join(", ")}`;
 
-  const message = await prisma.chatMessage.create({
-    data: {
-      campaignId: character.campaignId,
-      authorId: session.user.id,
-      type: "SYSTEM",
-      content,
-      metadata: { kind: "rest", characterName: character.name, restType: parsed.data.kind },
-    },
+  const message = await logChatMessage({
+    campaignId: character.campaignId,
+    authorId: session.user.id,
+    type: "SYSTEM",
+    content,
+    metadata: { kind: "rest", characterName: character.name, restType: parsed.data.kind },
   });
 
   return NextResponse.json({
@@ -126,6 +119,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     character: {
       hpCurrent: updated.hpCurrent,
       hitDiceUsed: updated.hitDiceUsed,
+      shortRestAvailable: updated.shortRestAvailable,
       spellSlots: updated.spellSlots,
       deathSaveSuccesses: updated.deathSaveSuccesses,
       deathSaveFailures: updated.deathSaveFailures,

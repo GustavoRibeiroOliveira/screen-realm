@@ -70,7 +70,7 @@ export function SpellHelp({ name }: { name: string }) {
             <>
               <strong>{spell.name}</strong>{" "}
               <span className="muted">
-                - {spell.level === 0 ? "truque" : `círculo ${spell.level}`} · {spell.school}
+                - {spell.level === 0 ? "truque" : `nível ${spell.level}`} · {spell.school}
                 {spell.ritual ? " (ritual)" : ""}
               </span>
               <br />
@@ -85,7 +85,7 @@ export function SpellHelp({ name }: { name: string }) {
               <p style={{ marginTop: "0.5rem" }}>{spell.description}</p>
               {spell.higherLevels && (
                 <p className="muted" style={{ marginTop: "0.35rem" }}>
-                  Em círculos mais altos: {spell.higherLevels}
+                  Em níveis mais altos: {spell.higherLevels}
                 </p>
               )}
             </>

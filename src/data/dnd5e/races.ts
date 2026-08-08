@@ -32,6 +32,7 @@ export const RACES: RaceDefinition[] = [
     size: "Médio",
     speed: 7.5,
     languages: ["Comum", "Anão"],
+    weaponProficiencyNames: ["Machado de Batalha", "Machadinha", "Martelo Leve", "Martelo de Guerra"],
     traits: [
       {
         name: "Visão no Escuro",
@@ -99,6 +100,7 @@ export const RACES: RaceDefinition[] = [
     size: "Médio",
     speed: 9,
     languages: ["Comum", "Élfico"],
+    skillProficiencies: ["perception"],
     traits: [
       {
         name: "Visão no Escuro",
@@ -390,6 +392,7 @@ export const RACES: RaceDefinition[] = [
     size: "Médio",
     speed: 9,
     languages: ["Comum", "Orc"],
+    skillProficiencies: ["intimidation"],
     traits: [
       {
         name: "Visão no Escuro",

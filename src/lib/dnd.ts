@@ -1,10 +1,10 @@
 export const ABILITIES = [
-  { key: "strength", label: "Força" },
-  { key: "dexterity", label: "Destreza" },
-  { key: "constitution", label: "Constituição" },
-  { key: "intelligence", label: "Inteligência" },
-  { key: "wisdom", label: "Sabedoria" },
-  { key: "charisma", label: "Carisma" },
+  { key: "strength", label: "Força", abbr: "FOR" },
+  { key: "dexterity", label: "Destreza", abbr: "DES" },
+  { key: "constitution", label: "Constituição", abbr: "CON" },
+  { key: "intelligence", label: "Inteligência", abbr: "INT" },
+  { key: "wisdom", label: "Sabedoria", abbr: "SAB" },
+  { key: "charisma", label: "Carisma", abbr: "CAR" },
 ] as const;
 
 export type AbilityKey = (typeof ABILITIES)[number]["key"];
@@ -110,6 +110,10 @@ export function abilityModifier(score: number): number {
   return Math.floor((score - 10) / 2);
 }
 
+export function proficiencyBonusForLevel(level: number): number {
+  return 2 + Math.floor((Math.max(1, level) - 1) / 4);
+}
+
 export function formatModifier(mod: number): string {
   return mod >= 0 ? `+${mod}` : `${mod}`;
 }
@@ -117,11 +121,13 @@ export function formatModifier(mod: number): string {
 /**
  * Uma arma registrada na ficha do personagem. `weaponName` referencia o
  * catálogo estático em `src/data/dnd5e/weapons.ts` pelo campo `name`.
+ * Proficiência nunca é armazenada aqui - é sempre derivada da classe (ver
+ * `isProficientWithWeapon` em `src/lib/classProgression.ts`), pra nunca
+ * desincronizar de quem pode usar qual arma.
  */
 export type CharacterWeapon = {
   weaponName: string;
   ability: "strength" | "dexterity";
-  proficient: boolean;
   magicBonus: number;
 };
 
@@ -130,7 +136,9 @@ export type InventoryItem = {
   quantity: number;
   weight: number;
   category: string;
-  equipped: boolean;
+  // Só existe em itens que o mestre mandou como presente (ver
+  // /api/characters/[id]/inventory/gift) - nunca setado pela edição normal do jogador.
+  imageUrl?: string | null;
 };
 
 export type SpellEntry = {

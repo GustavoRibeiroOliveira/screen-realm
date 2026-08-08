@@ -1,8 +1,9 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 //
-// Escopo atual: Fase 1 do PROJETO.md (conta, campanha, ficha estática, chat simples).
-// Entidades de tempo real/grid (Map, Token, Session) entram nas Fases 2-3.
+// Escopo atual: Fases 1-4 completas (conta, campanha, ficha inteligente, chat/presença em tempo
+// real), Fase 3 completa (mapa de batalha e tokens) + modos de sessão (batalha/narrativa),
+// iniciativa/turnos e itens com imagem no inventário.
 
 generator client {
   provider = "prisma-client"
@@ -32,6 +33,11 @@ model User {
   chatMessages   ChatMessage[]
 }
 
+enum SessionMode {
+  BATTLE
+  NARRATIVE
+}
+
 model Campaign {
   id          String   @id @default(cuid())
   name        String
@@ -42,11 +48,29 @@ model Campaign {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  // Modo atual da tela de sessão: BATTLE (grid + tokens + combate) ou NARRATIVE (imagem de
+  // cena em tela cheia, sem grid).
+  mode SessionMode @default(BATTLE)
+
+  // Mapa de batalha selecionado pra sessão agora - null enquanto o mestre não escolher nenhum.
+  activeMapImageId String?
+  activeMapImage   CampaignImage? @relation("ActiveMap", fields: [activeMapImageId], references: [id], onDelete: SetNull)
+
+  // Imagem de cena mostrada em tela cheia no modo NARRATIVE - null enquanto o mestre não
+  // escolher nenhuma.
+  activeDisplayImageId String?
+  activeDisplayImage   CampaignImage? @relation("ActiveDisplay", fields: [activeDisplayImageId], references: [id], onDelete: SetNull)
+
+  // Estado do combate ativo no mapa atual - null quando não há combate rolando.
+  // Formato: { round: number, currentIndex: number, order: [{ tokenId, name, initiative }] }
+  combatState Json?
+
   master       User             @relation("CampaignMaster", fields: [masterId], references: [id])
   members      CampaignMember[]
   characters   Character[]
   chatMessages ChatMessage[]
-  images       CampaignImage[]
+  images       CampaignImage[]  @relation("CampaignImages")
+  tokens       Token[]
 }
 
 enum CampaignImageType {
@@ -55,14 +79,20 @@ enum CampaignImageType {
 }
 
 model CampaignImage {
-  id         String            @id @default(cuid())
-  campaignId String
-  name       String
-  url        String
-  type       CampaignImageType
-  createdAt  DateTime          @default(now())
+  id          String            @id @default(cuid())
+  campaignId  String
+  name        String
+  url         String
+  type        CampaignImageType
+  // Só relevante quando type = BATTLE_GRID (ignorado em DISPLAY) - tamanho do grid em células.
+  gridColumns Int               @default(20)
+  gridRows    Int               @default(20)
+  createdAt   DateTime          @default(now())
 
-  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaign                 Campaign   @relation("CampaignImages", fields: [campaignId], references: [id], onDelete: Cascade)
+  activeInCampaigns        Campaign[] @relation("ActiveMap")
+  activeDisplayInCampaigns Campaign[] @relation("ActiveDisplay")
+  tokens                   Token[]
 }
 
 model CampaignMember {
@@ -92,6 +122,13 @@ model Character {
   alignment        String?
   experiencePoints Int     @default(0)
 
+  // Subclasse (Domínio Divino, Arquétipo Marcial...) - chave de SUBCLASSES, escolhida no nível
+  // indicado por ClassDefinition.subclassChoiceLevel, nunca mudada depois.
+  subclass        String?
+  // Especialização do Ladino (Expertise): perícias já proficientes com bônus de proficiência
+  // dobrado - array de chaves de SKILLS, escolhidas no 1° e no 6° nível.
+  expertiseSkills Json    @default("[]")
+
   // Atributos: { strength, dexterity, constitution, intelligence, wisdom, charisma }
   attributes       Json    @default("{}")
   inspiration      Boolean @default(false)
@@ -109,14 +146,20 @@ model Character {
   hpTemp             Int     @default(0)
   hitDiceTotal       String?
   hitDiceUsed        Int     @default(0)
+  // Regra da mesa: só 1 descanso curto é permitido por descanso longo - o descanso longo
+  // recarrega essa disponibilidade. Descanso curto cura metade do PV máximo, sem gastar dado de vida.
+  shortRestAvailable Boolean @default(true)
   deathSaveSuccesses Int     @default(0)
   deathSaveFailures  Int     @default(0)
 
-  // Armas registradas: [{ weaponName, ability, proficient, magicBonus }]
+  // Armas registradas: [{ weaponName, ability, magicBonus }] - proficiência nunca é armazenada,
+  // é sempre derivada da classe (ver isProficientWithWeapon em src/lib/classProgression.ts)
   // weaponName referencia o catálogo estático em src/data/dnd5e/weapons.ts
   weapons Json @default("[]")
 
-  // Inventário: [{ name, quantity, weight, category, equipped }]
+  // Inventário: [{ name, quantity, weight, category, imageUrl? }] - imageUrl só existe em itens
+  // que o mestre mandou como presente (ver /api/characters/[id]/inventory/gift), nunca setado
+  // pela edição normal do jogador.
   inventory Json @default("[]")
 
   // Armadura equipada (select dedicado, nunca escaneado do inventário genérico) - CA deriva daqui
@@ -124,12 +167,12 @@ model Character {
   hasShieldEquipped Boolean @default(false)
 
   // Equipamento (anotações livres, além do inventário estruturado) e moedas
-  equipment String?
-  copperCoins   Int @default(0)
-  silverCoins   Int @default(0)
-  electrumCoins Int @default(0)
-  goldCoins     Int @default(0)
-  platinumCoins Int @default(0)
+  equipment     String?
+  copperCoins   Int     @default(0)
+  silverCoins   Int     @default(0)
+  electrumCoins Int     @default(0)
+  goldCoins     Int     @default(0)
+  platinumCoins Int     @default(0)
 
   otherProficienciesLanguages String?
 
@@ -138,7 +181,10 @@ model Character {
   ideals            String?
   bonds             String?
   flaws             String?
-  featuresAndTraits String?
+
+  // Estilo de Luta escolhido (Guerreiro/Paladino/Patrulheiro) - chave de
+  // FIGHTING_STYLES. Escolha única, mantida em todos os níveis futuros.
+  fightingStyle String?
 
   // Aparência e história (página 2 da ficha)
   age                         String?
@@ -166,6 +212,27 @@ model Character {
 
   campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  tokens   Token[]
+}
+
+// Marcador no mapa de batalha - de um personagem de jogador (characterId) ou de um NPC/inimigo
+// livre (label + color). Posição em célula de grid (inteiro), não pixel - fiel ao movimento por
+// quadrado de D&D e mais simples de sincronizar/persistir que pixel bruto.
+model Token {
+  id          String   @id @default(cuid())
+  campaignId  String
+  mapImageId  String
+  characterId String?
+  label       String?
+  color       String?
+  gridX       Int      @default(0)
+  gridY       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  campaign  Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  mapImage  CampaignImage @relation(fields: [mapImageId], references: [id], onDelete: Cascade)
+  character Character?    @relation(fields: [characterId], references: [id], onDelete: Cascade)
 }
 
 enum ChatMessageType {

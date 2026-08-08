@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   ABILITIES,
   ALIGNMENTS,
@@ -9,6 +10,7 @@ import {
   SPELL_LEVELS,
   abilityModifier,
   formatModifier,
+  proficiencyBonusForLevel,
   type Attributes,
   type CharacterWeapon,
   type InventoryItem,
@@ -16,27 +18,32 @@ import {
   type SpellSlots,
 } from "@/lib/dnd";
 import { WEAPONS } from "@/data/dnd5e/weapons";
-import { CLASSES } from "@/data/dnd5e/classes";
+import { CLASSES, FIGHTING_STYLES } from "@/data/dnd5e/classes";
 import { RACES } from "@/data/dnd5e/races";
 import { BACKGROUNDS } from "@/data/dnd5e/backgrounds";
+import { getSubclassByKey, getSubclassesForClass } from "@/data/dnd5e";
 import { getSpellcastingInfo } from "@/lib/spellcasting";
 import { computeArmorClass } from "@/lib/armorClass";
-import { ARMORS } from "@/data/dnd5e/armor";
+import { ARMORS, getArmorByName } from "@/data/dnd5e/armor";
+import {
+  allGrantedSpellsUpToLevel,
+  buildFeaturesAndTraitsText,
+  featuresGainedAtLevel,
+  getCantripQuota,
+  getKnownSpellQuota,
+  hasArmorProficiencyPenalty,
+  isProficientWithWeapon,
+  needsAbilityScoreImprovement,
+  needsExpertiseChoice,
+  needsFightingStyleChoice,
+  needsSubclassChoice,
+  subclassFeaturesGainedAtLevel,
+} from "@/lib/classProgression";
 import { SpellHelp } from "@/components/SpellHelp";
+import { COIN_VALUES_IN_COPPER } from "@/lib/currency";
+import { ImageLightbox } from "@/components/ImageLightbox";
 
 const AUTOSAVE_DELAY_MS = 900;
-
-function proficiencyBonusForLevel(level: number): number {
-  return 2 + Math.floor((Math.max(1, level) - 1) / 4);
-}
-
-const COIN_VALUES_IN_COPPER: Record<"copperCoins" | "silverCoins" | "electrumCoins" | "goldCoins" | "platinumCoins", number> = {
-  copperCoins: 1,
-  silverCoins: 10,
-  electrumCoins: 50,
-  goldCoins: 100,
-  platinumCoins: 1000,
-};
 
 export type CharacterData = {
   id: string;
@@ -84,7 +91,9 @@ export type CharacterData = {
   ideals: string | null;
   bonds: string | null;
   flaws: string | null;
-  featuresAndTraits: string | null;
+  fightingStyle: string | null;
+  subclass: string | null;
+  expertiseSkills: string[];
 
   age: string | null;
   height: string | null;
@@ -124,11 +133,25 @@ export function CharacterSheetForm({
   isMaster: boolean;
   initialTab?: string;
 }) {
+  const router = useRouter();
   const [form, setForm] = useState(character);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(isTab(initialTab) ? initialTab : "Principal");
   const [spellOptions, setSpellOptions] = useState<Record<number, string[]>>({});
   const [spellOptionsClass, setSpellOptionsClass] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "pending" | "saving" | "saved" | "error">("idle");
+
+  const [levelUpOpen, setLevelUpOpen] = useState(false);
+  const [levelUpFightingStyle, setLevelUpFightingStyle] = useState("");
+  const [asiMode, setAsiMode] = useState<"single" | "double">("single");
+  const [asiAbility1, setAsiAbility1] = useState<keyof Attributes>("strength");
+  const [asiAbility2, setAsiAbility2] = useState<keyof Attributes>("dexterity");
+  const [levelUpSubclass, setLevelUpSubclass] = useState("");
+  const [levelUpExpertise, setLevelUpExpertise] = useState<string[]>([]);
+  const [levelUpNewCantrips, setLevelUpNewCantrips] = useState<string[]>([]);
+  const [levelUpNewSpells, setLevelUpNewSpells] = useState<string[]>([]);
+  const [levelUpError, setLevelUpError] = useState<string | null>(null);
+  const [levelUpSubmitting, setLevelUpSubmitting] = useState(false);
 
   // Campos de "build" (classe, raça, atributos, proficiências...) não mudam durante o jogo -
   // só o mestre pode corrigi-los depois de criados. O jogador edita só o que é dinâmico.
@@ -142,12 +165,136 @@ export function CharacterSheetForm({
   const background = BACKGROUNDS.find((b) => b.name === form.background);
   const initiativeBonus = abilityModifier(form.attributes.dexterity);
   const armorClass = computeArmorClass(form.attributes.dexterity, form.equippedArmorName, form.hasShieldEquipped);
+  const equippedArmorDef = form.equippedArmorName ? getArmorByName(form.equippedArmorName) : undefined;
+  const armorProficiencyPenalty = hasArmorProficiencyPenalty(
+    classDefinition,
+    equippedArmorDef?.category ?? null,
+    form.hasShieldEquipped
+  );
   const totalCopperValue = (
     ["copperCoins", "silverCoins", "electrumCoins", "goldCoins", "platinumCoins"] as const
   ).reduce((sum, key) => sum + form[key] * COIN_VALUES_IN_COPPER[key], 0);
 
+  const subclass = form.subclass ? getSubclassByKey(form.subclass) : undefined;
+  const grantedSpellNames = allGrantedSpellsUpToLevel(subclass, form.level).map((name) => name.toLowerCase());
+
+  const preparedSpellQuota = getKnownSpellQuota(classDefinition, form.level, form.attributes);
+  const preparedSpellCount = Object.values(form.spellSlots).reduce(
+    (sum, slot) =>
+      sum +
+      (slot?.spells.filter((s) => s.prepared && s.name.trim() && !grantedSpellNames.includes(s.name.toLowerCase()))
+        .length ?? 0),
+    0
+  );
+  const expertiseSkillLabels = form.expertiseSkills.map((key) => SKILLS.find((s) => s.key === key)?.label ?? key);
+
+  const featuresAndTraitsText = buildFeaturesAndTraitsText({
+    classDefinition,
+    level: form.level,
+    race,
+    background,
+    fightingStyleName: form.fightingStyle
+      ? FIGHTING_STYLES.find((s) => s.key === form.fightingStyle)?.name
+      : undefined,
+    subclass,
+    expertiseSkillLabels,
+  });
+
+  const nextLevel = form.level + 1;
+  const nextLevelFeatures = [
+    ...featuresGainedAtLevel(classDefinition, nextLevel),
+    ...subclassFeaturesGainedAtLevel(subclass, nextLevel),
+  ];
+  const levelUpNeedsFightingStyle = needsFightingStyleChoice(classDefinition, nextLevel) && !form.fightingStyle;
+  const levelUpNeedsAsi = needsAbilityScoreImprovement(classDefinition, nextLevel);
+  const levelUpNeedsSubclass = needsSubclassChoice(classDefinition, nextLevel) && !form.subclass;
+  const levelUpNeedsExpertise = needsExpertiseChoice(classDefinition, nextLevel);
+  const fightingStyleChoices = classDefinition?.fightingStyleOptions
+    ? FIGHTING_STYLES.filter((s) => classDefinition.fightingStyleOptions!.includes(s.key))
+    : [];
+  const subclassChoices = classDefinition ? getSubclassesForClass(classDefinition.key) : [];
+  const expertiseQuota = needsExpertiseChoice(classDefinition, nextLevel) ? 2 : 0;
+  const expertiseChoiceOptions = form.skillProficiencies.filter((key) => !form.expertiseSkills.includes(key));
+
+  const cantripQuotaDelta = getCantripQuota(classDefinition, nextLevel) - getCantripQuota(classDefinition, form.level);
+  const spellQuotaDelta =
+    getKnownSpellQuota(classDefinition, nextLevel, form.attributes) - getKnownSpellQuota(classDefinition, form.level, form.attributes);
+  const levelUpNewSpellsReady =
+    (cantripQuotaDelta <= 0 || levelUpNewCantrips.filter(Boolean).length === cantripQuotaDelta) &&
+    (spellQuotaDelta <= 0 || levelUpNewSpells.filter(Boolean).length === spellQuotaDelta);
+
+  async function handleLevelUp() {
+    if (levelUpNeedsFightingStyle && !levelUpFightingStyle) {
+      setLevelUpError("Escolha um Estilo de Luta.");
+      return;
+    }
+    if (levelUpNeedsSubclass && !levelUpSubclass) {
+      setLevelUpError("Escolha uma subclasse.");
+      return;
+    }
+    if (levelUpNeedsExpertise && levelUpExpertise.filter(Boolean).length !== expertiseQuota) {
+      setLevelUpError(`Escolha ${expertiseQuota} perícias para Especialização.`);
+      return;
+    }
+    if (asiMode === "double" && asiAbility1 === asiAbility2) {
+      setLevelUpError("Escolha dois atributos diferentes.");
+      return;
+    }
+    if (!levelUpNewSpellsReady) {
+      setLevelUpError("Escolha todas as novas magias/truques antes de confirmar.");
+      return;
+    }
+
+    setLevelUpSubmitting(true);
+    setLevelUpError(null);
+
+    const abilityIncreases = levelUpNeedsAsi
+      ? asiMode === "single"
+        ? [{ ability: asiAbility1, amount: 2 }]
+        : [{ ability: asiAbility1, amount: 1 }, { ability: asiAbility2, amount: 1 }]
+      : undefined;
+
+    try {
+      const response = await fetch(`/api/characters/${character.id}/level-up`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fightingStyle: levelUpNeedsFightingStyle ? levelUpFightingStyle : undefined,
+          abilityIncreases,
+          subclass: levelUpNeedsSubclass ? levelUpSubclass : undefined,
+          expertiseSkills: levelUpNeedsExpertise ? levelUpExpertise.filter(Boolean) : undefined,
+          newCantrips: cantripQuotaDelta > 0 ? levelUpNewCantrips.filter(Boolean) : undefined,
+          newSpells: spellQuotaDelta > 0 ? levelUpNewSpells.filter(Boolean) : undefined,
+        }),
+      });
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        setLevelUpError(data?.error ?? "Não foi possível subir de nível.");
+        setLevelUpSubmitting(false);
+        return;
+      }
+
+      const { character: updated } = await response.json();
+      setForm(updated);
+      setSaveState("idle");
+      setLevelUpOpen(false);
+      setLevelUpSubclass("");
+      setLevelUpExpertise([]);
+      setLevelUpNewCantrips([]);
+      setLevelUpNewSpells([]);
+      setLevelUpFightingStyle("");
+      setAsiMode("single");
+      router.refresh();
+    } catch {
+      setLevelUpError("Não foi possível subir de nível.");
+    } finally {
+      setLevelUpSubmitting(false);
+    }
+  }
+
   useEffect(() => {
-    if (tab !== "Conjuração") return;
+    if (tab !== "Conjuração" && !levelUpOpen) return;
     if (spellOptionsClass === form.class) return;
     if (!classDefinition) return;
 
@@ -168,7 +315,7 @@ export function CharacterSheetForm({
     return () => {
       cancelled = true;
     };
-  }, [tab, form.class, spellOptionsClass, classDefinition]);
+  }, [tab, levelUpOpen, form.class, spellOptionsClass, classDefinition]);
 
   function set<K extends keyof CharacterData>(key: K, value: CharacterData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -201,7 +348,7 @@ export function CharacterSheetForm({
       ...prev,
       weapons: [
         ...prev.weapons,
-        { weaponName: WEAPONS[0].name, ability: "strength", proficient: true, magicBonus: 0 },
+        { weaponName: WEAPONS[0].name, ability: "strength", magicBonus: 0 },
       ],
     }));
     setSaveState("pending");
@@ -223,7 +370,7 @@ export function CharacterSheetForm({
   function addInventoryItem() {
     setForm((prev) => ({
       ...prev,
-      inventory: [...prev.inventory, { name: "", quantity: 1, weight: 0, category: "", equipped: false }],
+      inventory: [...prev.inventory, { name: "", quantity: 1, weight: 0, category: "" }],
     }));
     setSaveState("pending");
   }
@@ -376,7 +523,14 @@ export function CharacterSheetForm({
               </div>
               <div className="field">
                 <label htmlFor="level">Nível</label>
-                <input className="input" id="level" type="number" min={1} max={20} value={form.level} disabled={locked} onChange={(e) => set("level", Number(e.target.value))} required />
+                <div className="row" style={{ alignItems: "center", gap: "0.5rem" }}>
+                  <input className="input" id="level" type="number" value={form.level} disabled readOnly />
+                  {!locked && form.level < 20 && (
+                    <button type="button" className="button button-secondary button-sm" onClick={() => setLevelUpOpen((v) => !v)}>
+                      Subir de nível
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="field">
                 <label htmlFor="race">Raça</label>
@@ -451,6 +605,207 @@ export function CharacterSheetForm({
                     </span>
                   </div>
                 )}
+              </div>
+            )}
+
+            {levelUpOpen && (
+              <div className="panel" style={{ marginTop: "0.75rem" }}>
+                <h4 style={{ marginBottom: "0.4rem" }}>
+                  Subir para o nível {nextLevel} ({classDefinition?.name})
+                </h4>
+                {nextLevelFeatures.length > 0 && (
+                  <p className="muted" style={{ fontSize: "0.85rem" }}>
+                    Novas características: {nextLevelFeatures.join(", ")}
+                  </p>
+                )}
+
+                {levelUpNeedsFightingStyle && (
+                  <div className="field" style={{ marginTop: "0.5rem" }}>
+                    <label>Escolha um Estilo de Luta</label>
+                    <select
+                      className="input input-sm"
+                      value={levelUpFightingStyle}
+                      onChange={(e) => setLevelUpFightingStyle(e.target.value)}
+                    >
+                      <option value="">- selecione -</option>
+                      {fightingStyleChoices.map((s) => (
+                        <option key={s.key} value={s.key}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                    {levelUpFightingStyle && (
+                      <p className="muted" style={{ fontSize: "0.8rem", marginTop: "0.3rem" }}>
+                        {fightingStyleChoices.find((s) => s.key === levelUpFightingStyle)?.description}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {levelUpNeedsAsi && (
+                  <div className="field" style={{ marginTop: "0.5rem" }}>
+                    <label>Incremento no Valor de Habilidade</label>
+                    <div className="row" style={{ gap: "0.5rem", marginBottom: "0.4rem" }}>
+                      <label className="checkbox-row">
+                        <input type="radio" checked={asiMode === "single"} onChange={() => setAsiMode("single")} />
+                        +2 em um atributo
+                      </label>
+                      <label className="checkbox-row">
+                        <input type="radio" checked={asiMode === "double"} onChange={() => setAsiMode("double")} />
+                        +1 em dois atributos
+                      </label>
+                    </div>
+                    <div className="row" style={{ gap: "0.5rem" }}>
+                      <select className="input input-sm" value={asiAbility1} onChange={(e) => setAsiAbility1(e.target.value as keyof Attributes)}>
+                        {ABILITIES.map((a) => (
+                          <option key={a.key} value={a.key}>
+                            {a.label}
+                          </option>
+                        ))}
+                      </select>
+                      {asiMode === "double" && (
+                        <select className="input input-sm" value={asiAbility2} onChange={(e) => setAsiAbility2(e.target.value as keyof Attributes)}>
+                          {ABILITIES.map((a) => (
+                            <option key={a.key} value={a.key}>
+                              {a.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {levelUpNeedsSubclass && (
+                  <div className="field" style={{ marginTop: "0.5rem" }}>
+                    <label>{classDefinition?.name === "Clérigo" ? "Escolha um Domínio Divino" : "Escolha uma Subclasse"}</label>
+                    <select className="input input-sm" value={levelUpSubclass} onChange={(e) => setLevelUpSubclass(e.target.value)}>
+                      <option value="">- selecione -</option>
+                      {subclassChoices.map((s) => (
+                        <option key={s.key} value={s.key}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {levelUpNeedsExpertise && (
+                  <div className="field" style={{ marginTop: "0.5rem" }}>
+                    <label>Especialização (bônus de proficiência dobrado em {expertiseQuota} perícias)</label>
+                    {expertiseChoiceOptions.length < expertiseQuota ? (
+                      <p className="error">Sem perícias proficientes suficientes para escolher.</p>
+                    ) : (
+                      <div className="row" style={{ gap: "0.5rem" }}>
+                        {Array.from({ length: expertiseQuota }, (_, index) => (
+                          <select
+                            key={index}
+                            className="input input-sm"
+                            value={levelUpExpertise[index] ?? ""}
+                            onChange={(e) =>
+                              setLevelUpExpertise((prev) => {
+                                const next = [...prev];
+                                next[index] = e.target.value;
+                                return next;
+                              })
+                            }
+                          >
+                            <option value="">- selecione -</option>
+                            {expertiseChoiceOptions
+                              .filter((key) => !levelUpExpertise.includes(key) || levelUpExpertise[index] === key)
+                              .map((key) => (
+                                <option key={key} value={key}>
+                                  {SKILLS.find((s) => s.key === key)?.label ?? key}
+                                </option>
+                              ))}
+                          </select>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {cantripQuotaDelta > 0 && (
+                  <div className="field" style={{ marginTop: "0.5rem" }}>
+                    <label>Novos truques (escolha {cantripQuotaDelta})</label>
+                    <div className="stack" style={{ gap: "0.4rem" }}>
+                      {Array.from({ length: cantripQuotaDelta }, (_, index) => (
+                        <select
+                          key={index}
+                          className="input input-sm"
+                          value={levelUpNewCantrips[index] ?? ""}
+                          onChange={(e) =>
+                            setLevelUpNewCantrips((prev) => {
+                              const next = [...prev];
+                              next[index] = e.target.value;
+                              return next;
+                            })
+                          }
+                        >
+                          <option value="">- selecione -</option>
+                          {(spellOptions[0] ?? [])
+                            .filter((name) => !form.cantrips.includes(name))
+                            .filter((name) => !levelUpNewCantrips.includes(name) || levelUpNewCantrips[index] === name)
+                            .map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                        </select>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {spellQuotaDelta > 0 && (
+                  <div className="field" style={{ marginTop: "0.5rem" }}>
+                    <label>Novas magias (escolha {spellQuotaDelta}, de qualquer nível já conjurável)</label>
+                    <div className="stack" style={{ gap: "0.4rem" }}>
+                      {Array.from({ length: spellQuotaDelta }, (_, index) => {
+                        const maxCastableLevel = classDefinition?.spellSlotProgression
+                          ?.find((r) => r.level === nextLevel)
+                          ?.slots.reduce((max, total, i) => (total > 0 ? i + 1 : max), 0) ?? 0;
+                        const knownSpellNames = Object.values(form.spellSlots).flatMap((slot) => slot?.spells.map((s) => s.name) ?? []);
+                        const options = Array.from({ length: maxCastableLevel }, (_, lvl) => spellOptions[lvl + 1] ?? []).flat();
+                        return (
+                          <select
+                            key={index}
+                            className="input input-sm"
+                            value={levelUpNewSpells[index] ?? ""}
+                            onChange={(e) =>
+                              setLevelUpNewSpells((prev) => {
+                                const next = [...prev];
+                                next[index] = e.target.value;
+                                return next;
+                              })
+                            }
+                          >
+                            <option value="">- selecione -</option>
+                            {options
+                              .filter((name) => !knownSpellNames.includes(name))
+                              .filter((name) => !levelUpNewSpells.includes(name) || levelUpNewSpells[index] === name)
+                              .map((name) => (
+                                <option key={name} value={name}>
+                                  {name}
+                                </option>
+                              ))}
+                          </select>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {levelUpError && <p className="error" style={{ marginTop: "0.5rem" }}>{levelUpError}</p>}
+
+                <div className="row" style={{ gap: "0.5rem", marginTop: "0.75rem" }}>
+                  <button type="button" className="button button-sm" disabled={levelUpSubmitting} onClick={handleLevelUp}>
+                    {levelUpSubmitting ? "Subindo..." : "Confirmar"}
+                  </button>
+                  <button type="button" className="button button-secondary button-sm" onClick={() => setLevelUpOpen(false)}>
+                    Cancelar
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -548,6 +903,11 @@ export function CharacterSheetForm({
                 {classDefinition && (
                   <p className="muted" style={{ fontSize: "0.85rem", marginBottom: "0.75rem" }}>
                     Armaduras e armas ({form.class}): {classDefinition.armorAndWeaponProficiencies}
+                    {form.fightingStyle && (
+                      <>
+                        {" · "}Estilo de Luta: {FIGHTING_STYLES.find((s) => s.key === form.fightingStyle)?.name}
+                      </>
+                    )}
                   </p>
                 )}
                 <div className="field">
@@ -620,6 +980,12 @@ export function CharacterSheetForm({
                   {armorClass.hasShield ? " + escudo" : ""}). Iniciativa = modificador de Destreza. Deslocamento vem da
                   raça.
                 </p>
+                {armorProficiencyPenalty && (
+                  <p className="error" style={{ fontSize: "0.8rem", marginTop: "0.4rem" }}>
+                    Sem proficiência com essa armadura/escudo: desvantagem em testes, salvaguardas e ataques de Força
+                    ou Destreza, e não pode conjurar magias.
+                  </p>
+                )}
               </div>
 
               <div className="card">
@@ -659,6 +1025,7 @@ export function CharacterSheetForm({
                         <input
                           key={n}
                           type="checkbox"
+                          className="death-save-success"
                           checked={form.deathSaveSuccesses >= n}
                           disabled={readOnly}
                           onChange={() => set("deathSaveSuccesses", form.deathSaveSuccesses >= n ? n - 1 : n)}
@@ -693,8 +1060,9 @@ export function CharacterSheetForm({
                 <div className="stack" style={{ gap: "0.6rem" }}>
                   {form.weapons.map((weapon, index) => {
                     const weaponDef = WEAPONS.find((w) => w.name === weapon.weaponName);
+                    const proficient = weaponDef ? isProficientWithWeapon(classDefinition, weaponDef, race) : false;
                     const mod = abilityModifier(form.attributes[weapon.ability]);
-                    const attackBonus = mod + (weapon.proficient ? proficiencyBonus : 0) + weapon.magicBonus;
+                    const attackBonus = mod + (proficient ? proficiencyBonus : 0) + weapon.magicBonus;
                     const damageMod = mod + weapon.magicBonus;
                     return (
                       <div key={index} className="panel">
@@ -728,15 +1096,7 @@ export function CharacterSheetForm({
                           </div>
                         </div>
                         <div className="row-between">
-                          <label className="checkbox-row">
-                            <input
-                              type="checkbox"
-                              checked={weapon.proficient}
-                              disabled={readOnly}
-                              onChange={(e) => updateWeapon(index, { proficient: e.target.checked })}
-                            />
-                            Proficiente
-                          </label>
+                          <span className="muted">{proficient ? "Proficiente" : "Sem proficiência"}</span>
                           <div className="field" style={{ maxWidth: 110 }}>
                             <label>Bônus mágico</label>
                             <input
@@ -782,7 +1142,12 @@ export function CharacterSheetForm({
             <div className="stack">
               <div className="card" style={{ minHeight: 480 }}>
                 <h3 style={{ marginBottom: "0.5rem" }}>Características & Talentos</h3>
-                <textarea className="input" rows={22} value={form.featuresAndTraits ?? ""} disabled={readOnly} onChange={(e) => set("featuresAndTraits", e.target.value)} />
+                <p className="muted" style={{ fontSize: "0.75rem", marginBottom: "0.5rem" }}>
+                  Preenchido automaticamente pela classe, nível, raça e antecedente.
+                </p>
+                <pre className="input" style={{ minHeight: 420, whiteSpace: "pre-wrap", fontFamily: "inherit" }}>
+                  {featuresAndTraitsText || "Nenhuma característica encontrada."}
+                </pre>
               </div>
             </div>
           </div>
@@ -807,7 +1172,7 @@ export function CharacterSheetForm({
                   <th>Qtd</th>
                   <th>Peso (kg)</th>
                   <th>Categoria</th>
-                  <th>Equip.</th>
+                  <th>Imagem</th>
                   {!readOnly && <th />}
                 </tr>
               </thead>
@@ -827,7 +1192,17 @@ export function CharacterSheetForm({
                       <input className="input input-sm" value={item.category} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { category: e.target.value })} />
                     </td>
                     <td>
-                      <input type="checkbox" checked={item.equipped} disabled={readOnly} onChange={(e) => updateInventoryItem(index, { equipped: e.target.checked })} />
+                      {item.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- app roda tudo local (public/uploads), sem CDN de otimização de imagem configurado
+                        <img
+                          src={item.imageUrl}
+                          alt=""
+                          className="inventory-item-thumb"
+                          onClick={() => setLightboxUrl(item.imageUrl ?? null)}
+                        />
+                      ) : (
+                        <span className="muted">-</span>
+                      )}
                     </td>
                     {!readOnly && (
                       <td>
@@ -840,6 +1215,7 @@ export function CharacterSheetForm({
                 ))}
               </tbody>
             </table>
+            <ImageLightbox url={lightboxUrl} onClose={() => setLightboxUrl(null)} />
             {form.inventory.length === 0 && <p className="muted" style={{ marginTop: "0.5rem" }}>Nenhum item registrado.</p>}
             <p className="muted" style={{ marginTop: "0.5rem" }}>
               Peso total: {form.inventory.reduce((sum, item) => sum + item.quantity * item.weight, 0).toFixed(1)} kg
@@ -1009,6 +1385,14 @@ export function CharacterSheetForm({
                   <span className="muted">Modificador de ataque mágico</span>
                   <span className="stat-value">{formatModifier(spellcasting.attackBonus)}</span>
                 </div>
+                {preparedSpellQuota > 0 && (
+                  <div className="stat-box">
+                    <span className="muted">Magias preparadas</span>
+                    <span className="stat-value">
+                      {preparedSpellCount}/{preparedSpellQuota}
+                    </span>
+                  </div>
+                )}
               </div>
             ) : (
               <p className="muted">
@@ -1019,7 +1403,7 @@ export function CharacterSheetForm({
 
           <div className="card">
             <div className="row-between" style={{ marginBottom: "0.5rem" }}>
-              <h3 style={{ marginBottom: 0 }}>Truques (círculo 0)</h3>
+              <h3 style={{ marginBottom: 0 }}>Truques (nível 0)</h3>
               {!readOnly && (
                 <button type="button" className="button button-secondary button-sm" onClick={addCantrip}>
                   + Truque
@@ -1055,7 +1439,7 @@ export function CharacterSheetForm({
               return (
                 <div className="card" key={level}>
                   <div className="row-between" style={{ marginBottom: "0.5rem" }}>
-                    <h3 style={{ marginBottom: 0 }}>Círculo {level}</h3>
+                    <h3 style={{ marginBottom: 0 }}>Nível {level}</h3>
                     {!readOnly && (
                       <button type="button" className="button button-secondary button-sm" onClick={() => addSpellEntry(level)}>
                         + Magia
@@ -1079,7 +1463,12 @@ export function CharacterSheetForm({
                           <input
                             type="checkbox"
                             checked={spell.prepared}
-                            disabled={readOnly}
+                            disabled={readOnly || (!spell.prepared && preparedSpellQuota > 0 && preparedSpellCount >= preparedSpellQuota)}
+                            title={
+                              !spell.prepared && preparedSpellQuota > 0 && preparedSpellCount >= preparedSpellQuota
+                                ? `Limite de ${preparedSpellQuota} magias preparadas atingido`
+                                : undefined
+                            }
                             onChange={(e) => updateSpellEntry(level, index, { prepared: e.target.checked })}
                           />
                           <select

@@ -20,7 +20,6 @@ export const attributesSchema = z.object({
 export const weaponEntrySchema = z.object({
   weaponName: z.enum(weaponNames),
   ability: z.enum(["strength", "dexterity"]),
-  proficient: z.boolean(),
   magicBonus: z.number().int().min(-5).max(5),
 });
 
@@ -29,7 +28,7 @@ export const inventoryItemSchema = z.object({
   quantity: z.number().int().min(0).max(9999),
   weight: z.number().min(0).max(999),
   category: z.string().max(50),
-  equipped: z.boolean(),
+  imageUrl: z.string().max(500).nullish(),
 });
 
 export const spellEntrySchema = z.object({
@@ -62,7 +61,11 @@ export const createCharacterSchema = z.object({
   goldCoins: z.number().int().min(0).optional(),
   equippedArmorName: z.string().max(50).nullish(),
   hasShieldEquipped: z.boolean().optional(),
+  cantrips: z.array(z.string().max(100)).max(50).optional(),
   spellSlots: spellSlotsSchema.optional(),
+  fightingStyle: z.string().max(50).optional(),
+  subclass: z.string().max(50).optional(),
+  expertiseSkills: z.array(z.enum(skillKeys)).max(10).optional(),
 });
 
 export const updateCharacterSchema = z.object({
@@ -110,7 +113,9 @@ export const updateCharacterSchema = z.object({
   ideals: z.string().max(2000).nullish(),
   bonds: z.string().max(2000).nullish(),
   flaws: z.string().max(2000).nullish(),
-  featuresAndTraits: z.string().max(5000).nullish(),
+  fightingStyle: z.string().max(50).nullish(),
+  subclass: z.string().max(50).nullish(),
+  expertiseSkills: z.array(z.enum(skillKeys)).max(10).optional(),
 
   age: z.string().max(30).nullish(),
   height: z.string().max(30).nullish(),

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { logChatMessage } from "@/lib/chat";
 
 const createMessageSchema = z.object({
   content: z.string().min(1).max(2000),
@@ -32,13 +33,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const message = await prisma.chatMessage.create({
-    data: {
-      campaignId,
-      authorId: session.user.id,
-      content: parsed.data.content,
-    },
-    include: { author: { select: { name: true } } },
+  const message = await logChatMessage({
+    campaignId,
+    authorId: session.user.id,
+    content: parsed.data.content,
   });
 
   return NextResponse.json({ message }, { status: 201 });

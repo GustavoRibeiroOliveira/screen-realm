@@ -8,6 +8,8 @@ export type CampaignImageData = {
   name: string;
   url: string;
   type: "BATTLE_GRID" | "DISPLAY";
+  gridColumns: number;
+  gridRows: number;
 };
 
 const STORY_AUTOSAVE_DELAY_MS = 900;
@@ -25,8 +27,10 @@ export function CampaignMasterPanel({
   const [story, setStory] = useState(initialStory ?? "");
   const [dirty, setDirty] = useState(false);
   const [newImageName, setNewImageName] = useState("");
-  const [newImageUrl, setNewImageUrl] = useState("");
+  const [newImageFile, setNewImageFile] = useState<File | null>(null);
   const [newImageType, setNewImageType] = useState<"BATTLE_GRID" | "DISPLAY">("DISPLAY");
+  const [newImageColumns, setNewImageColumns] = useState(20);
+  const [newImageRows, setNewImageRows] = useState(20);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,21 +48,28 @@ export function CampaignMasterPanel({
   }, [story, dirty, campaignId]);
 
   async function handleAddImage() {
-    if (!newImageName.trim() || !newImageUrl.trim()) return;
+    if (!newImageName.trim() || !newImageFile) return;
     setAdding(true);
     setError(null);
-    const response = await fetch(`/api/campaigns/${campaignId}/images`, {
+    const formData = new FormData();
+    formData.set("file", newImageFile);
+    formData.set("name", newImageName.trim());
+    formData.set("type", newImageType);
+    if (newImageType === "BATTLE_GRID") {
+      formData.set("gridColumns", String(newImageColumns));
+      formData.set("gridRows", String(newImageRows));
+    }
+    const response = await fetch(`/api/campaigns/${campaignId}/images/upload`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: newImageName.trim(), url: newImageUrl.trim(), type: newImageType }),
+      body: formData,
     });
     setAdding(false);
     if (!response.ok) {
-      setError("Não foi possível adicionar a imagem. Verifique a URL.");
+      setError("Não foi possível enviar a imagem. Verifique o formato (PNG/JPEG/WEBP/GIF) e o tamanho (máx. 10MB).");
       return;
     }
     setNewImageName("");
-    setNewImageUrl("");
+    setNewImageFile(null);
     router.refresh();
   }
 
@@ -103,8 +114,14 @@ export function CampaignMasterPanel({
           <input className="input" id="imageName" value={newImageName} onChange={(e) => setNewImageName(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor="imageUrl">URL da imagem</label>
-          <input className="input" id="imageUrl" value={newImageUrl} onChange={(e) => setNewImageUrl(e.target.value)} />
+          <label htmlFor="imageFile">Arquivo (PNG/JPEG/WEBP/GIF, máx. 10MB)</label>
+          <input
+            className="input"
+            id="imageFile"
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            onChange={(e) => setNewImageFile(e.target.files?.[0] ?? null)}
+          />
         </div>
         <div className="field">
           <label htmlFor="imageType">Tipo</label>
@@ -119,8 +136,41 @@ export function CampaignMasterPanel({
           </select>
         </div>
       </div>
-      <button type="button" className="button button-secondary button-sm" disabled={adding} onClick={handleAddImage}>
-        {adding ? "Adicionando..." : "+ Imagem"}
+      {newImageType === "BATTLE_GRID" && (
+        <div className="grid-2" style={{ marginBottom: "0.75rem", maxWidth: 320 }}>
+          <div className="field">
+            <label htmlFor="imageColumns">Colunas</label>
+            <input
+              className="input"
+              id="imageColumns"
+              type="number"
+              min={1}
+              max={200}
+              value={newImageColumns}
+              onChange={(e) => setNewImageColumns(Number(e.target.value))}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="imageRows">Linhas</label>
+            <input
+              className="input"
+              id="imageRows"
+              type="number"
+              min={1}
+              max={200}
+              value={newImageRows}
+              onChange={(e) => setNewImageRows(Number(e.target.value))}
+            />
+          </div>
+        </div>
+      )}
+      <button
+        type="button"
+        className="button button-secondary button-sm"
+        disabled={adding || !newImageName.trim() || !newImageFile}
+        onClick={handleAddImage}
+      >
+        {adding ? "Enviando..." : "+ Imagem"}
       </button>
       {error && <p className="error" style={{ marginTop: "0.5rem" }}>{error}</p>}
 

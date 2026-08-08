@@ -16,7 +16,7 @@ Isso é essencially um **editor colaborativo em tempo real** (como Figma/Google 
 - Ficha de personagem D&D 5e: atributos, perícias, PV, CA, salvamentos, ataques, magias, inventário
 - Editor de ficha (jogador edita a própria ficha; mestre pode editar qualquer uma)
 - Sala de sessão em tempo real: todos conectados simultaneamente veem as mesmas mudanças
-- Chat de texto compartilhado com comandos de rolagem de dados (`/r 1d20+5`)
+- Chat de texto compartilhado em tempo real, com histórico limitado à sessão
 - Rolagem de dados automática vinculada à ficha (ataque, teste de perícia, dano) — clique no botão, já soma os modificadores certos
 - Grid/mapa interativo: upload de imagem de mapa, grade quadriculada, arrastar e soltar tokens
 - Tokens de jogador e de inimigos/NPCs no grid, sincronizados em tempo real para todos
@@ -188,17 +188,205 @@ a ficha anterior só tinha atributos, PV, CA e deslocamento.
 
 Próximo passo: Fase 2 (Socket.IO, presença online, chat em tempo real, rolagem de dados).
 
-### Fase 2 — Tempo real básico
-- [ ] Servidor WebSocket (Socket.IO) com rooms por campanha
-- [ ] Chat em tempo real
-- [ ] Presença online (quem está na sessão agora)
-- [ ] Rolagem de dados manual (`/r 1d20+5`) aparecendo pra todos em tempo real
+### Fase 2 — Tempo real básico (em andamento, 2026-08-08)
 
-### Fase 3 — Grid e mapa
-- [ ] Upload de imagem de mapa + grid configurável
-- [ ] Renderizar tokens no canvas (Konva/PixiJS)
-- [ ] Arrastar e soltar token, sincronizado em tempo real pra todos
-- [ ] Mestre adiciona/remove tokens de NPC/inimigo
+- [x] Custom server (`server.ts`, na raiz): envolve o handler do Next.js num `http.Server` próprio pra
+  anexar o Socket.IO na mesma porta (ver `node_modules/next/dist/docs/01-app/02-guides/custom-server.md` -
+  essa versão do Next aceita `turbopack: boolean` na factory `next()`, então o dev server continua usando
+  Turbopack normalmente). `npm run dev`/`npm run start` agora rodam `tsx server.ts` em vez de `next dev`/
+  `next start` diretamente (`cross-env` cuida do `NODE_ENV` de produção entre Windows/Mac/Linux)
+- [x] Servidor WebSocket (Socket.IO) com rooms por campanha (`campaign:<id>`) - o cliente entra na room via
+  `join-campaign`, o servidor autentica lendo o cookie de sessão do Auth.js (`next-auth/jwt` `getToken`,
+  sem precisar de uma segunda rota HTTP) e confirma que o usuário é membro (ou mestre) da campanha antes de
+  deixar entrar - nunca confia em quem o cliente diz que é
+- [x] `src/lib/socketServer.ts`: guarda a instância do Socket.IO em `globalThis` (mesmo padrão já usado pro
+  Prisma Client em `src/lib/prisma.ts`, pra sobreviver a hot-reload do Turbopack em dev) com
+  `broadcastCampaignUpdate(campaignId)` - toda rota que já criava `ChatMessage` (mensagens, ataque, magia,
+  descanso, rolagem de teste/dado livre, level up) ganhou uma chamada a mais pra avisar a room depois de
+  gravar no banco
+- [x] `src/components/SessionRealtime.tsx` (cliente): entra na room ao montar a tela de sessão, escuta
+  `campaign:update` e chama `router.refresh()` sozinho - qualquer ação de qualquer jogador aparece pra todo
+  mundo conectado, sem precisar do botão manual "Atualizar" (que continua existindo como fallback)
+- [x] Presença online: o servidor mantém em memória quem está conectado em cada campanha (por usuário, não
+  por conexão - duas abas do mesmo jogador contam como uma presença só) e transmite a lista pra room a cada
+  entrada/saída; a tela de sessão mostra "Online: Nome1, Nome2" ao lado do link de voltar
+- [x] Chat em tempo real e rolagem de dados (ataque/magia/descanso/teste/dado livre) aparecendo pra todos -
+  não é um payload de delta customizado por tipo de evento (como o diagrama original da seção 3.4 sugeria);
+  é um sinal leve de "tem dado novo" que dispara um `router.refresh()` que já teria o mesmo efeito do botão
+  manual - mais simples de manter com Server Components, e como o grupo é pequeno (≤ 6 pessoas) o custo de
+  buscar a página de novo a cada evento é irrelevante
+- [x] Testado de ponta a ponta: duas abas do navegador na mesma sessão, mensagem de chat enviada numa aba
+  aparecendo sozinha na outra (sem clicar em nada), indicador de presença mostrando o nome certo do usuário
+  (não confundir com o nome do personagem, que fica em outra parte da barra de ferramentas), `tsc --noEmit`/
+  `eslint` limpos
+- [x] Decidido não fazer `/r 1d20+5` como comando de texto no chat - a rolagem de dado livre já existe pelo
+  painel "Rolar dados" da sessão, e digitar comando não agrega nada que o painel não resolva
+
+### Fase 4.16 — Polimento visual + chat com limite (2026-08-08)
+- [x] Checkbox custom no padrão visual do site (`appearance: none` + SVG de check embutido, estados
+  `:checked`/`:disabled`/`:focus-visible`), substituindo o checkbox padrão do sistema operacional em todo o
+  site (regra global em `input[type="checkbox"]`, com overrides de tamanho onde já existiam)
+- [x] Setas de incremento/decremento do `input[type="number"]` redesenhadas no padrão visual do site
+  (`::-webkit-inner/outer-spin-button` com SVG de seta embutido, variante clara/escura); Firefox não expõe
+  pseudo-elemento pra redesenhar o spinner, então só ficou escondido lá (`-moz-appearance: textfield` -
+  segue funcionando via teclado, só não tem o ícone customizado)
+- [x] Corrigido o painel de chat da sessão crescer de tamanho conforme acumula mensagem, empurrando a
+  página inteira pra exigir scroll - causa raiz era o `.session-layout` (grid) não ter uma altura de linha
+  explícita, então a row de conteúdo virava `auto` (cresce com o conteúdo) mesmo tendo altura definida via
+  flex ancestor; corrigido com `grid-template-rows: minmax(0, 1fr)`, mantendo o chat com scroll próprio
+- [x] Limite de mensagens de chat: `src/lib/chat.ts` centraliza a criação de mensagem (`logChatMessage`,
+  usado pelas 6 rotas que geravam `ChatMessage` - mensagens, ataque, magia, descanso, rolagem, level up) e
+  apara as mais antigas além de `CHAT_HISTORY_LIMIT` (50) a cada inserção; segue salvo no banco (não é
+  puramente em memória, pra não perder tudo num restart/reload do servidor), mas nunca guarda histórico
+  além do necessário pra uma sessão de jogo
+
+### Fase 4.17 — Vantagem/desvantagem certa por tipo de magia + upcast expandido (2026-08-08)
+- [x] `getSpellCastKind()` em `src/data/dnd5e/spellMechanics.ts` classifica as 361 magias em "attack"
+  (conjurador rola ataque de magia - vantagem/desvantagem afeta), "save" (só o alvo testa resistência contra
+  a CD - vantagem/desvantagem do conjurador não faz nada) ou "support" (nem ataque nem resistência - também
+  não se aplica); derivado direto de `attackType`/`saveAbility`, já presentes em `spellMechanics.ts` desde a
+  Fase 4.15 (nenhum dado novo precisou ser coletado); confirmado que os 3 tipos cobrem as 361 magias sem
+  sobra (23 attack, 125 save, 213 support) - as 5 magias com ataque e resistência secundária (ex: Praga)
+  entram em "attack" porque é a rolagem do conjurador que importa pra vantagem, a resistência é do alvo
+- [x] `src/app/api/characters/[id]/cast/route.ts` usa essa classificação pra só rolar d20 de ataque (com
+  vantagem/desvantagem) em magias "attack", só mostrar "CD X" em magias "save" e não mostrar CD nem bônus de
+  ataque em magias "support" - antes mostrava os dois extras pra qualquer magia, mesmo as de suporte puro
+  (Bênção, Orientação) que não usam nenhum dos dois
+- [x] `src/data/dnd5e/spellEffects.ts` (upcast automático) expandido de 15 para 36 magias - revisadas todas
+  as 99 magias com texto "Em Níveis Superiores" do livro, mantendo só as que escalam em dado simples (mesmo
+  tamanho de dado, dano/cura resolvido na conjuração); adicionado campo opcional `flatBonus` só pra
+  Desintegrar (10d6 + 40, único caso com bônus fixo somado ao dado); documentado por que as demais ~60 ficam
+  de fora (alvo extra/duração/área em vez de dado, dado extra por criatura à parte tipo Mísseis Mágicos, dois
+  tipos de dano na mesma magia, escala a cada 2 níveis, dano de "smite" preso a um ataque de arma separado,
+  múltiplos modos ou gatilho manual sem dano na conjuração)
+- [x] Checkbox de salvaguarda contra morte também no painel flutuante "Ficha" da sessão (antes só existia na
+  ficha completa), aparecendo só quando o personagem está a 0 PV; sucesso agora fica verde (`--success`) ao
+  marcar, falha continua vermelha (`--danger`)
+- [x] Corrigido checkbox do inventário (aba Inventário da ficha) com largura esticada pra 100% da célula da
+  tabela - `table.sheet-table input { width: 100% }` não excluía checkboxes; virou
+  `input:not([type="checkbox"])`
+- [x] Corrigida seta de incremento/decremento do `input[type="number"]` "desaparecendo" depois do último
+  clique - Chromium só mostra a seta nativa com opacidade 1 no hover (opacidade 0 em repouso via UA
+  stylesheet); redesenhar o `background-image` não sobrescrevia essa opacidade herdada, então a seta
+  desaparecia assim que o mouse saía de cima dela; corrigido com `opacity: 1` explícito no pseudo-elemento
+- [x] Removido o checkbox "Equip." da tabela de itens do inventário (era um campo `equipped` por item, sem
+  nenhum efeito em CA/proficiência) - quem equipa armadura/escudo de fato é a seção "Equipamento" (select de
+  armadura + checkbox de escudo, ligados a `equippedArmorName`/`hasShieldEquipped` no personagem, únicos
+  campos lidos por `computeArmorClass`/`hasArmorProficiencyPenalty`); campo `equipped` removido por completo
+  do tipo `InventoryItem`, do schema de validação e de todo lugar que criava um item novo
+
+### Fase 3 — Grid e mapa (2026-08-08) - concluída
+
+`CampaignImage` (já existia desde a Fase 4.11, com `type: BATTLE_GRID | DISPLAY`) virou também a
+entidade de "mapa" - evita um model `Map` redundante só pra guardar imagem+config de novo.
+
+- [x] Upload de arquivo de verdade (`POST /api/campaigns/[id]/images/upload`, `request.formData()`
+  nativo do Next.js, sem lib de multipart): valida mimetype (PNG/JPEG/WEBP/GIF) e tamanho (máx.
+  10MB), salva em `public/uploads/campaign-images/` com nome gerado por `randomUUID()` (nunca usa o
+  nome original, evita path traversal), servido de graça por estar em `public/` (mesmo esquema de
+  acesso do fluxo por URL antigo - sem controle extra). `public/uploads/` entra no `.gitignore`. A
+  rota antiga por URL (JSON) continua existindo no backend, só não fica mais exposta na UI -
+  `CampaignMasterPanel` trocou o campo de URL por `<input type="file">` + campos de Colunas/Linhas
+  (só quando o tipo é Grid de Batalha)
+- [x] `CampaignImage` ganhou `gridColumns`/`gridRows` (default 20x20, só relevante em
+  `BATTLE_GRID`); `Campaign` ganhou `activeMapImageId` (mapa selecionado pra sessão agora, null até
+  o mestre escolher) e novo model `Token` (mapImageId, characterId OU label+color pra NPC/inimigo,
+  posição em célula de grid - inteiro, não pixel, fiel ao movimento por quadrado de D&D)
+- [x] `src/components/SessionMap.tsx` (via `react-konva`/Konva): mede o container com
+  `ResizeObserver`, desenha a imagem do mapa + linhas de grid (célula = tamanho natural da imagem
+  ÷ colunas/linhas) + um `Circle` por token (cor do NPC ou azul pro personagem, inicial do nome).
+  Konva toca `window` na montagem - só existe no cliente; como `ssr:false` do `next/dynamic` não é
+  permitido direto num Server Component (regra do Next.js 16, ver
+  `node_modules/next/dist/docs/01-app/02-guides/lazy-loading.md`), o carregamento passa por um
+  wrapper `"use client"` dedicado (`SessionMapLoader.tsx`)
+- [x] Arrastar token sincronizado em tempo real sem sobrecarregar o sinal pesado `campaign:update`
+  (que dispara `router.refresh()` da página inteira - inaceitável por frame de drag): durante o
+  arraste, cada frame emite `token:move` (posição em pixel) por WebSocket, o servidor só
+  re-transmite pra room (sem tocar no banco, valida que o socket já está naquela campanha) e quem
+  mais estiver vendo a tela atualiza a posição local do token direto, sem re-render de página; no
+  fim do arraste, a posição já ajustada pra célula de grid mais próxima é persistida via
+  `PATCH /api/tokens/[id]`, que aí sim dispara `broadcastCampaignUpdate` - checkpoint único por
+  arraste, exatamente o padrão de "deltas rápidos durante a interação + persistência no fim" que a
+  seção 3.4 deste documento sempre descreveu
+- [x] Permissão de mover token: mestre pode mover qualquer um; jogador só move o token cujo
+  personagem é dele (mesmo padrão `canAct` já usado em ataque/magia/descanso/rolagem) - token vira
+  `draggable` no Konva só quando a permissão permite, então quem não pode nem consegue tentar
+  arrastar
+- [x] Painel flutuante "Mapa" (`SessionMapControls.tsx`, só mestre, reaproveita `FloatingPanel`):
+  select de mapa ativo, lista de personagens da campanha ainda não colocados no mapa com botão "+",
+  campo de nome + paleta de 6 cores fixas pra NPC/inimigo, e lista dos tokens no mapa com botão "×"
+  pra remover (`POST`/`DELETE /api/tokens`, só mestre)
+- [x] Migration `add_tokens_and_map` - dessa vez o bug documentado do `template1` contaminado (seção
+  6) não sumiu nem com `prisma dev rm default --force` + recriar (o "reset" não estava limpando os
+  dados de fato, só as linhas - as tabelas/tipos continuavam existindo, contaminando também a shadow
+  database do `migrate dev`); contornado com `prisma db push` (aplica o schema direto, sem shadow
+  database) seguido de um migration SQL escrito à mão (conferido contra o padrão exato das
+  migrations geradas antes) e `prisma migrate resolve --applied` pra manter o histórico de
+  migrations consistente sem precisar re-executar nada
+- [x] Testado de ponta a ponta: upload real de PNG (arquivo confirmado em disco + linha no banco),
+  seleção de mapa ativo refletindo no `<select>` e no banco, mapa e grid renderizando no canvas (2
+  layers Konva confirmadas no DOM), token de NPC criado pelo painel aparecendo na lista e no mapa,
+  `PATCH` de posição persistindo célula de grid corretamente, `tsc --noEmit`/`eslint` limpos o tempo
+  todo. **Não testado nesta rodada** (limitação da ferramenta de navegador usada pra verificação,
+  sem captura de tela nem simulação de arrastar-e-soltar disponível nesta sessão): o arraste em si
+  pelo mouse e a retransmissão ao vivo do `token:move` entre duas abas - a lógica do servidor
+  (`server.ts`) e do componente foi revisada com cuidado e segue o mesmo padrão já comprovado de
+  outros eventos Socket.IO do projeto, mas vale um teste manual rápido arrastando um token com duas
+  abas abertas antes de confiar 100% nisso em uma sessão de jogo real
+
+### Fase 3.5 — Modos de sessão (batalha/narrativa), iniciativa/turnos e itens com imagem (2026-08-08) - concluída
+
+Pedido do usuário: a tela de sessão precisava de dois modos explícitos (batalha com grid/tokens/combate
+e narrativa com imagem de cena em tela cheia) e uma forma do mestre mandar item com imagem (ex: um
+bilhete) direto pro inventário de um jogador específico.
+
+- [x] `Campaign` ganhou `mode` (enum `SessionMode`: `BATTLE`/`NARRATIVE`, default `BATTLE`),
+  `activeDisplayImageId` (espelha `activeMapImageId`, mas só aceita imagem `type: DISPLAY`) e
+  `combatState` (JSON solto - `{ round, currentIndex, order: [{tokenId, name, initiative}] }` -,
+  mesmo estilo já usado em `attributes`/`inventory`/`spellSlots` do `Character`, por ser estado
+  efêmero de sessão ao vivo, não histórico). `InventoryItem` ganhou `imageUrl?` opcional
+- [x] Bug real encontrado e corrigido: `PATCH /api/campaigns/[id]` nunca chamava
+  `broadcastCampaignUpdate` - trocar o mapa ativo só atualizava a tela de quem mexeu (via seu
+  próprio `router.refresh()`), os outros jogadores não recebiam o evento `campaign:update` nenhum.
+  Agora todo `PATCH` de campanha (mudar mapa, modo, imagem narrativa) propaga ao vivo pra todo mundo
+  na room - confirmado com duas abas: mudar de Batalha pra Narrativa numa aba reflete na outra sem
+  F5 manual
+- [x] `SessionMapControls.tsx` virou o painel "Cena" (mesmo ícone/arquivo): toggle Batalha/Narrativa
+  no topo; em Narrativa mostra um `<select>` das imagens `DISPLAY` da campanha; em Batalha mantém o
+  select de mapa + tokens de sempre, mais a nova seção "Combate" (rolar iniciativa/rerolar, próximo
+  turno, encerrar combate)
+- [x] `POST /api/campaigns/[id]/combat` (`start`/`next`/`end`, só mestre): `start` rola iniciativa
+  pra cada token do mapa ativo com `rollDie(20)` (`src/lib/dice.ts`) + `abilityModifier(dex)`
+  (`src/lib/dnd.ts`) pra tokens de personagem (NPC não tem atributo guardado, rola só o d20 puro),
+  ordena decrescente; `next` avança o índice e, ao passar do fim, zera e incrementa a rodada; trocar
+  de mapa ativo (`activeMapImageId` diferente) reseta `combatState` pra não deixar ordem de turno
+  referenciando token de outro mapa
+- [x] `SessionTurnTracker.tsx` (novo, leitura pura): barra acima do mapa mostrando "Rodada N" + a
+  ordem de iniciativa em pills, destacando quem joga agora - visível pra todo mundo, sem controles.
+  `SessionMap.tsx` ganhou `activeTokenId`: o token da vez ganha um anel dourado extra no canvas
+- [x] `POST /api/characters/[id]/inventory/gift` (novo, só mestre): recebe `FormData` (nome,
+  quantidade, peso, categoria, arquivo de imagem opcional - mesma validação de mimetype/tamanho e
+  mesmo padrão de nome via `randomUUID()` do upload de imagem de campanha, salvando em
+  `public/uploads/item-images/`), busca o inventário **fresco do banco** (não confia em array vindo
+  do client, pra não pisar em edição concorrente do próprio jogador na ficha) e faz append do item
+- [x] `SessionGiftControls.tsx` (novo painel "Mandar item", só mestre): escolhe personagem-alvo,
+  nome, quantidade/peso/categoria, imagem opcional, `POST` pra rota de presente
+- [x] `ImageLightbox.tsx` (novo, reutilizável): clique numa miniatura de item (`.inventory-item-thumb`,
+  28px) abre a imagem em overlay de tela cheia, fecha ao clicar fora - usado tanto na aba Inventário
+  da ficha (`CharacterSheetForm.tsx`) quanto no painel de inventário da sessão
+  (`SessionCharacterActions.tsx`)
+- [x] Migration `add_session_modes_and_combat` - mesmo bug do `template1` contaminado da Fase 3
+  apareceu de novo (`migrate dev` falhou com `type "CampaignRole" already exists` na shadow
+  database); mesmo contorno: `prisma db push` + migration SQL escrita à mão + `migrate resolve
+  --applied`
+- [x] Testado de ponta a ponta pelo navegador (com fallback pra `fetch()` autenticado direto quando a
+  ferramenta de navegador não suporta upload de arquivo nem captura de tela nesta sessão, igual na
+  Fase 3): alternar Batalha/Narrativa, escolher imagem narrativa e ver renderizar em tela cheia,
+  rolar iniciativa com token de NPC, avançar turno até a rodada incrementar, encerrar combate, mandar
+  um item com imagem pra um personagem e confirmar que aparece tanto na ficha quanto no painel de
+  inventário da sessão com a miniatura clicável abrindo o lightbox, e confirmado com duas abas que a
+  troca de modo se propaga ao vivo (validando a correção do `broadcastCampaignUpdate`).
+  `tsc --noEmit`/`eslint` limpos o tempo todo
 
 ### Fase 4 — Ficha inteligente (priorizada — feita antes das Fases 2 e 3)
 
@@ -474,13 +662,199 @@ espaços de magia ficavam zerados esperando preenchimento manual.
   armadura/arma exibidas, CA mudando ao selecionar armadura no select dedicado, 2 espaços de círculo 1
   preenchidos automaticamente, e painel flutuante de magias abrindo centralizado mostrando os espaços
 
+### 4.12 — Progressão de nível, level up e proficiências de arma/armadura (feedback do usuário, 2026-08-07) — concluída
+
+Sexta rodada de feedback: reformular a exibição de espaços de magia (badge compacto "N1 - 01/02", sem
+contagem no log de chat), filtro de magia por nível, gastar dinheiro/adicionar item pelo painel de sessão,
+rolagem de teste de atributo/perícia com vantagem/desvantagem e dado livre sem modificador - e, o núcleo
+desta rodada, tornar a ficha fiel ao livro de regras nível a nível: características automáticas, botão de
+level up, e proficiência de arma/armadura estruturada com efeito mecânico real.
+
+- [x] "Círculo" renomeado para "nível" em toda a UI de conjuração (rótulos, não o texto/nomes oficiais de
+  magia como "Círculo Mágico"); espaços restantes exibidos como badges `N{nível} - {usado}/{total}` no
+  painel de conjuração da sessão, sem mais contar espaços no log do chat (só "conjurou X (nível N)")
+- [x] Filtro de nível no painel de magias da sessão (`spellLevelFilter`) e, no painel de inventário, campos
+  para adicionar item novo e gastar moeda direto pelo painel flutuante (reaproveitando o `PATCH` genérico)
+- [x] Novo `POST /api/characters/[id]/roll`: rolagem de teste de atributo/perícia (bônus certo, com
+  vantagem/desvantagem) e rolagem de dado livre sem modificador (`2d4`, `1d8`), ambas logadas no chat com a
+  mesma convenção de rolagem explícita das demais ações
+- [x] Pesquisa no Livro do Jogador (capítulo 3) da progressão nível-a-nível das 12 classes básicas (só
+  características de classe base, sem detalhar conteúdo de subclasse): `ClassDefinition.featureProgression`,
+  `abilityScoreImprovementLevels` (a maioria 4/8/12/16/19; Guerreiro ganha 2 extras em 6/14, Ladino 1 extra em
+  10), `extraAttackLevels` (Guerreiro escala 5→11→20; Bárbaro/Monge/Paladino/Patrulheiro só em 5) e
+  `FIGHTING_STYLES` (6 opções do capítulo 3, com o nível/lista de opções por classe: Guerreiro no 1º
+  com todas, Paladino/Patrulheiro no 2º com um subconjunto)
+- [x] "Características & Talentos" da ficha deixou de ser texto livre editável - `featuresAndTraits` foi
+  removida do banco e a seção passou a ser 100% computada (`buildFeaturesAndTraitsText` em
+  `src/lib/classProgression.ts`) a partir de raça + antecedente + progressão de classe até o nível atual +
+  estilo de luta escolhido, seguindo o mesmo princípio de nunca deixar dado derivado de regra ser editável
+- [x] Botão "Subir de nível" na ficha (só mestre, campo de nível deixou de ser editável por digitação direta):
+  novo `POST /api/characters/[id]/level-up` recalcula PV máximo (média fixa do dado de vida + mod.
+  Constituição, regra alternativa à rolagem), dado de vida, bônus de proficiência e espaços de magia da
+  classe pro novo nível; se o nível exige Estilo de Luta ou Incremento no Valor de Habilidade, a ficha pede
+  a escolha antes de confirmar (a escolha de Estilo de Luta fica salva em `Character.fightingStyle` e é
+  lembrada - não pergunta de novo). Guerreiro escolhe Estilo de Luta já na criação (ganha no 1º nível), as
+  outras classes recebem a escolha depois, pelo próprio level up. Cada level up loga no chat
+- [x] Proficiência de arma/armadura deixou de ser só texto - `ClassDefinition` ganhou
+  `armorProficiencyTier`/`shieldProficiency`/`simpleWeaponProficiency`/`martialWeaponProficiency`/
+  `weaponProficiencyNames` (mesmo princípio de dados estruturados já usado pra idiomas). O checkbox manual
+  "Proficiente" de cada arma na ficha foi removido - `isProficientWithWeapon` deriva isso da classe e afeta
+  de fato o bônus de ataque (sem bônus de proficiência se não for proficiente) tanto na ficha quanto na
+  rolagem real (`POST /api/characters/[id]/attack`)
+- [x] Efeito de armadura sem proficiência implementado fielmente ao livro (`hasArmorProficiencyPenalty`):
+  vestir armadura/escudo fora da proficiência da classe dá desvantagem em qualquer teste, salvaguarda ou
+  jogada de ataque de Força ou Destreza (a ficha mostra um aviso; ataque e teste de atributo/perícia
+  realmente rolam 2d20 e ficam com o menor, combinando corretamente com vantagem/desvantagem explícita - as
+  duas se cancelam se o jogador pedir vantagem) e impede conjurar magias (`cast` retorna erro 400)
+- [x] Migration com reset completo do banco de dev (bug recorrente do `template1` contaminado, ver seção 6) -
+  personagens de teste anteriores foram perdidos, mas era só dado de dev
+- [x] Testado de ponta a ponta: Guerreiro criado escolhendo Estilo de Luta (Defesa) na criação, características
+  computadas mostrando raça+antecedente+nível 1, level up pro nível 2 confirmado (PV 13→22, dado de vida
+  1d10→2d10, nova característica "Surto de Ação"), troca pra Mago sem proficiência de armadura pesada
+  mostrando o aviso na CA, conjuração bloqueada pela API, teste de Força forçado em desvantagem (e cancelado
+  corretamente ao pedir vantagem), teste de Sabedoria sem penalidade, e Espada Longa (marcial) corretamente
+  sem bônus de proficiência tanto na ficha quanto na rolagem de ataque real (com a desvantagem de armadura
+  também aplicada na mesma rolagem)
+
+### 4.13 - Subclasses, magias por tipo de conjurador, upcasting e redesenho de ícones (feedback do usuário, 2026-08-08) - concluída
+
+Sétima rodada de feedback: o level up ainda não era fiel de verdade - faltava escolha de subclasse (e suas
+características reais), Especialização do Ladino, e o sistema de magias não deixava o jogador escolher o
+que aprende nem na criação nem ao subir de nível. Também faltava upcasting (conjurar magia em espaço
+superior ao nível dela, com efeito maior), proficiências de raça que só apareciam como texto em
+Características e Talentos, e os ícones de log do chat ainda eram emoji, destoando do resto do site.
+
+- [x] Pesquisa no Livro do Jogador de todas as subclasses do PHB core (39 no total, ~3-8 por classe):
+  `src/data/dnd5e/subclasses.ts` (`SUBCLASSES`), cada uma com nome exato em PT-BR e características por
+  nível (`featureProgression`), e as que concedem magia automática - Domínios do Clérigo e Juramentos do
+  Paladino - com `grantedSpellsByLevel` (a lista exata de magias por tier de nível de personagem). Escopo
+  assumido conscientemente e documentado no topo do arquivo: sub-escolhas dentro de uma subclasse que
+  exigem sua própria lista extensa (as ~16 manobras do Mestre de Batalha, as disciplinas do Monge dos
+  Quatro Elementos, o totem do Bárbaro, a ancestralidade do Feiticeiro) ficam só como lembrete no nome da
+  característica, sem seletor estruturado dedicado; a conjuração paralela de Cavaleiro Arcano/Trapaceiro
+  Arcano também não ganhou um segundo bloco de magia na ficha
+- [x] `ClassDefinition.subclassChoiceLevel` (1º pra Bruxo/Clérigo/Feiticeiro, 2º pra Druida/Mago, 3º para o
+  resto) - escolha aparece na criação para as classes de 1º nível, e no level up pras demais, exatamente no
+  nível certo. Escolher a subclasse já grava as magias de domínio/juramento daquele tier automaticamente
+  como "sempre preparadas" (não contam na cota de magias conhecidas) - e cada tier seguinte (3º/5º/7º/9º
+  nível de personagem) some junto no level up
+- [x] Especialização (Expertise) do Ladino: escolha real de 2 perícias já proficientes no 1º nível (criação)
+  e mais 2 no 6º (level up) - dobra o bônus de proficiência dessas perícias, mostrado em Características e
+  Talentos
+- [x] Sistema unificado de cota de magias conhecidas/preparadas (`getCantripQuota`/`getKnownSpellQuota` em
+  `src/lib/classProgression.ts`): conjuradores "de magias conhecidas" (Bardo/Bruxo/Feiticeiro/Patrulheiro)
+  usam a tabela; "preparados" (Clérigo/Druida) usam mod. de habilidade + nível; Paladino usa mod. de Carisma
+  + metade do nível; Mago usa o tamanho do grimório (6 no 1º, +2 por nível). Na criação, classes que já
+  conjuram no 1º nível (Bardo/Bruxo/Clérigo/Druida/Feiticeiro/Mago) escolhem de fato os truques e magias
+  iniciais certos (excluindo as já concedidas por domínio); no level up, se a cota crescer, a ficha exige
+  escolher exatamente a diferença de magias novas antes de confirmar - segue a mesma cota pra qualquer
+  magia dentro do nível já conjurável, fiel à flexibilidade real do livro
+- [x] Upcasting: `src/data/dnd5e/spellEffects.ts` mapeia 15 magias de dano/cura (as mais usadas com escala em
+  dado simples e mesmo tamanho de dado - Bola de Fogo, Curar Ferimentos, Relâmpago, Cone de Frio etc.) com
+  dado base e dado extra por nível de espaço acima do mínimo. O painel de conjuração da sessão deixa
+  escolher lançar num espaço de nível maior que o da magia (`castAtLevel`), a rota de conjurar consome o
+  espaço certo e calcula o dano/cura já com os dados extras (soma modificador de habilidade só na cura,
+  igual ao livro) - cura também é aplicada de fato no PV atual do personagem. Magias fora dessa lista de 15
+  continuam sendo conjuradas normalmente, só sem o dano automático (eram assim antes desta rodada também)
+- [x] Proficiências de arma da raça: `RaceDefinition.weaponProficiencyNames` (Anão: machado de batalha,
+  machadinha, martelo leve, martelo de guerra) e `skillProficiencies` (Elfo: Percepção; Meio-Orc:
+  Intimidação) - estruturado igual classe, entra automaticamente na perícia/proficiência de arma real, não
+  só no texto de Características e Talentos. Escopo assumido: proficiências específicas de sub-raça (Elfo
+  Alto/da Floresta/Negro, armadura pesada do Anão da Montanha) ficam de fora porque sub-raça ainda não é
+  armazenada no personagem (limitação preexistente, não desta rodada) - assim como escolhas livres de
+  perícia (Meio-Elfo escolhe 2 quaisquer)
+- [x] Ícones de log do chat trocados de emoji pra SVG monocromático, reaproveitando os mesmos ícones da sessão
+  (espada, brilho, lua, dado, novo ícone de "subir de nível" com chevrons duplos) - consistente com o resto
+  do site
+- [x] Corrigido alinhamento do ícone de descanso (lua): o caminho SVG original não nascia centrado no
+  viewBox 24x24 (bbox real ficava ~2 unidades acima do centro) - `transform="translate(0.73, 2)"` recentra
+  exatamente em (12,12), igual aos outros ícones da mesma linha
+- [x] Migration com mais um reset completo do banco de dev (mesmo bug do `template1`, ver seção 6)
+- [x] Testado de ponta a ponta via chamadas diretas às rotas e pela UI de criação: Clériga Elfa criada
+  escolhendo Domínio da Vida (características do domínio aparecendo em Características e Talentos, magias
+  de domínio do 1º tier auto-concedidas), Percepção da raça Elfo aplicada automaticamente (+4 na perícia),
+  truques e magias de nível 1 escolhidos de fato pelo jogador; subida de nível 1→2→3 exigindo e aceitando
+  escolha de nova magia a cada cota crescente, tier de magia de domínio do 3º nível (Restauração Menor, Arma
+  Espiritual) auto-concedido no level up; upcasting de Curar Ferimentos num espaço de 2º nível calculando
+  2d8+mod corretamente (dado extra aplicado, cura de fato somada ao PV)
+
+### 4.14 - Selects, dinheiro, PV manual, vantagem e painel de rolagem (feedback do usuário, 2026-08-08) - concluída
+
+Oitava rodada de feedback: os `<select>` do site tinham a seta colada na borda e contorno de foco laranja
+pesado ao clicar; o select de moeda do inventário da sessão ainda ficava mais alto que os outros; faltava
+opção de remover item do inventário, de ajustar PV manualmente pela sessão, e de atacar/conjurar com
+vantagem; e o painel de rolar dados não mostrava modificador nos truques/perícias nem oferecia salvaguarda.
+
+- [x] `select.input` reformulado em `globals.css`: sem contorno de foco duro (troca por `box-shadow` sutil
+  na cor de destaque), seta que inverte de direção quando o menu abre (`select:open`, via
+  `appearance: base-select` nos navegadores que já suportam - com `@supports` cobrindo o fallback sem
+  suporte) e menu de opções restilizado (`::picker(select)`) pra combinar com o tema do site
+- [x] Bug de especificidade CSS raiz-causa corrigido: a regra `.input, textarea.input, select.input { ... }`
+  tinha mais especificidade que `.input-sm` só pros elementos com qualificador de tag (`select.input`),
+  então a versão pequena do select nunca herdava padding/tamanho de fonte reduzidos - a régua base virou só
+  `.input` (sem qualificadores de tag), resolvendo o select de moeda do inventário ficar mais alto que os
+  demais campos de vez
+- [x] Barras de rolagem (scrollbar) do site inteiro restilizadas (`scrollbar-color`/`::-webkit-scrollbar`)
+  pra combinar com o tema, em vez da barra padrão do sistema operacional
+- [x] Botão de remover item (`×`) em cada linha do inventário da sessão, ao lado do já existente "+ Item"
+- [x] Botões "+ PV"/"- PV" no painel de ficha da sessão, com `PATCH` direto em `hpCurrent` (limitado a
+  `[0, hpMax]`) - antes só dava pra ajustar PV entrando na ficha completa
+- [x] Checkbox "com vantagem" nos painéis de Ataque e Conjurar: `POST /attack` e `POST /cast` aceitam
+  `advantage: boolean`, combinando corretamente com a desvantagem forçada por armadura sem proficiência (se
+  vantagem e desvantagem coincidirem, se cancelam, regra padrão). Conjuração só rola de fato um d20 de
+  ataque de magia pras 3 magias do catálogo que realmente exigem ataque com a magia (Raio Guiador, Flecha
+  Ácida de Melf, Toque Vampírico) - as demais continuam só mostrando CD, fiel ao livro (a maioria das magias
+  de dano usa teste de resistência do alvo, não ataque do conjurador)
+- [x] Painel de "Rolar dados": opção "Teste bruto de atributo" renomeada pra só "Atributo"; select de
+  atributo mostra o modificador (`Força (+2)`); select de perícia mostra atributo-base + modificador já
+  considerando proficiência (`Persuasão (CAR | +3)`); nova opção "Salvaguarda" (`POST /roll` ganhou
+  `checkType: "save"`) - testes de resistência são o terceiro tipo de rolagem d20 do livro, faltava
+  cobrir junto de teste de atributo/perícia
+- [x] Testado de ponta a ponta no navegador: seta do select invertendo ao abrir, select/input com altura
+  idêntica (medida via `getComputedStyle`), gastar moeda sem ter a denominação exata convertendo
+  automaticamente (testado com sucesso e com erro de saldo insuficiente), ataque com vantagem rolando 2d20 e
+  ficando com o maior, Raio Guiador rolando ataque de magia à parte do dano, Chama Sagrada (teste de
+  resistência) sem rolar ataque nenhum, PV ajustado manualmente, item removido do inventário, e salvaguarda
+  de Força/Carisma exibindo o bônus certo antes de rolar
+
+### 4.15 - Dados parametrizados de armas e magias para combate futuro no grid (feedback do usuário, 2026-08-08) - concluída
+
+Nona rodada: preparação de dados para quando o grid de batalha (Fase 3) existir de fato e for possível
+atacar/conjurar dinamicamente contra inimigos no tabuleiro - hoje as ações de ataque/magia funcionam, mas o
+alcance, área de efeito e tipo de alvo de cada arma/magia não estavam parametrizados de forma que um
+sistema de grid consiga calcular automaticamente (quem está no alcance, quem a área de efeito atinge).
+
+- [x] `WeaponDefinition` ganhou `range: {normal, long}` (alcance corpo-a-corpo de toque/estendido, ou faixa
+  normal/longa de munição à distância) e `thrownRange` (faixa de arremesso separada, pra armas
+  corpo-a-corpo que também podem ser arremessadas, ex: Adaga ataca a 1,5 m OU é arremessada a até 6/18 m) -
+  as 37 armas do catálogo foram todas preenchidas, direto do texto já extraído nas propriedades
+- [x] Novo catálogo `src/data/dnd5e/spellMechanics.ts` (companheiro de `spells.ts`, sem alterar nada nele):
+  `SpellMechanics` por magia com `rangeType`/`rangeMeters`, `area` (formato geométrico + tamanho -
+  esfera/cone/cubo/cilindro/linha), `targetType` (só o conjurador, uma criatura, várias criaturas nomeadas,
+  área, objeto, ponto do ambiente, ou caso especial) + `maxTargets` + `targetRestriction` (texto curto pra
+  restrições como "besta", "humanoide", "criatura voluntária"), `attackType` (ataque de magia corpo-a-corpo/
+  à distância/nenhum) e `saveAbility`/`saveEffect` (atributo que o alvo usa pra resistir e o que um sucesso
+  faz) - todas as 361 magias classificadas, extraído do texto de `range`/`description`/`higherLevels` que já
+  estava no catálogo (não é pesquisa nova de regra, é estruturação do que já tinha sido extraído do livro)
+- [x] Trabalho paralelizado em 10 sub-agentes de pesquisa (cada um lendo uma fatia do arquivo e devolvendo só
+  o texto classificado, sem escrever em disco) pra acelerar a classificação das 361 magias, com a
+  gravação real do arquivo sempre feita de forma centralizada (evita qualquer risco de escrita concorrente
+  corrompendo dados)
+- [x] Verificação de cobertura 1:1 entre `spells.ts` e `spellMechanics.ts` (361/361, sem magia faltando, sem
+  duplicata, sem entrada extra) e checagem em runtime (via transpile + import) de que as 10 chaves do
+  schema estão sempre presentes em toda entrada, além de `tsc --noEmit`/`eslint` limpos
+- [x] Escopo definido conscientemente: nada disso está ligado à UI ou às rotas de ataque/conjuração ainda -
+  é só a base de dados esperando a Fase 3 (grid) pra ser consumida
+
 ## Fase 4 completa
 
-Todo o escopo original da Fase 4 (ficha inteligente) está feito, incluindo a rodada de correções da 4.7:
-catálogo de regras extraído do livro, ataque com arma logado no chat, conjuração com gestão automática de
-espaços e campos derivados da classe, descanso curto/longo automático, log de eventos estruturado no chat,
-inventário em aba própria, e a tela de sessão com ícones. Próximo passo: Fase 2 (tempo real) ou Fase 3
-(grid/mapa) — o grid da tela de sessão hoje é só um placeholder estático.
+Todo o escopo original da Fase 4 (ficha inteligente) está feito, incluindo as rodadas de correção 4.7-4.15:
+catálogo de regras extraído do livro (incluindo alcance/área/alvo parametrizados de armas e magias, pronto
+pro grid), ataque com arma logado no chat (com vantagem opcional), conjuração com gestão automática de
+espaços e campos derivados da classe (com vantagem e ataque de magia real pras 3 magias que exigem), descanso
+curto/longo automático, log de eventos estruturado no chat, inventário em aba própria com remoção de item, e
+a tela de sessão com ícones e ajuste manual de PV. Próximo passo: Fase 2 (tempo real) - o grid da tela de
+sessão hoje ainda é só um placeholder estático, e a Fase 3 vai consumir o trabalho de dados da 4.15.
 
 ### Fase 5 — Ferramentas de mestre
 - [ ] Notas de campanha (história, acontecimentos) com visibilidade mestre/jogador
@@ -520,18 +894,41 @@ O banco local do `npx prisma dev` roda como um processo separado e persiste os d
 **Se `prisma migrate dev` falhar com `type "X" already exists` na shadow database:** é uma pegadinha do
 `prisma dev` local — o banco padrão dele se chama `template1`, que no Postgres é literalmente o template usado
 por padrão ao criar qualquer banco novo (inclusive a shadow database que o `migrate dev` cria pra validar).
-Se `template1` já tem tabelas nossas, a shadow database nasce "contaminada" com elas e o diff falha. Conserto:
-`npx prisma dev rm default --force` (remove o servidor local todo — só perde dados de dev), `npx prisma dev -d`
-(recria limpo), e rode `npx prisma migrate dev --name init` **imediatamente**, sem nenhum outro comando de
-banco entre um passo e outro.
+Se `template1` já tem tabelas nossas, a shadow database nasce "contaminada" com elas e o diff falha. Primeira
+tentativa: `npx prisma dev rm default --force` (remove o servidor local todo — só perde dados de dev),
+`npx prisma dev -d` (recria), `npx prisma migrate dev --name init` **imediatamente**, sem nenhum outro comando
+de banco entre um passo e outro.
+
+Se isso não bastar (aconteceu na Fase 3: o "reset" limpou as linhas mas as tabelas/tipos continuaram existindo,
+então a shadow database nascia contaminada de novo com o mesmo erro) - contorne o `migrate dev` inteiramente:
+1. `npx prisma db push` (aplica o schema atual direto no banco principal, sem shadow database nenhuma)
+2. Escreva a migration SQL à mão em `prisma/migrations/<timestamp>_nome/migration.sql`, seguindo o estilo
+   exato da migration mais recente já commitada (mesma convenção de nomes de constraint, tipos, etc.)
+3. `npx prisma migrate resolve --applied <timestamp>_nome` pra marcar como aplicada sem re-executar (o banco
+   já está com o schema certo pelo passo 1) - se aparecer que uma migration *anterior* também ficou "não
+   aplicada" (o reset pode ter limpado a tabela `_prisma_migrations` inteira), resolva ela também antes
 
 ## 7. Próximos passos imediatos
 
-1. ~~Confirmar a stack e criar o repositório~~ — feito.
-2. ~~Construir a Fase 1 completa (auth, campanhas, ficha estática, chat)~~ — feito.
-3. ~~Redesenho visual + ficha completa de D&D 5e (Fase 1.5)~~ — feito.
-4. Começar a Fase 2: servidor Socket.IO, presença online, chat em tempo real e rolagem de dados (`/r 1d20+5`) compartilhada.
-5. Só depois da Fase 2 estar sólida, avançar pro grid/mapa (Fase 3) — é onde a maior parte dos projetos desse tipo trava.
+1. ~~Confirmar a stack e criar o repositório~~ - feito.
+2. ~~Construir a Fase 1 completa (auth, campanhas, ficha estática, chat)~~ - feito.
+3. ~~Redesenho visual + ficha completa de D&D 5e (Fase 1.5)~~ - feito.
+4. ~~Fase 4 completa: ficha inteligente (regras, ataque/magia/descanso automáticos, dados parametrizados de
+   armas/magias pro grid futuro)~~ - feito.
+5. ~~Fase 2: servidor Socket.IO com rooms por campanha, presença online, chat em tempo real e rolagem de
+   dados aparecendo pra todos~~ - feito (decidido não fazer comando de texto `/r`, o painel "Rolar dados" já
+   resolve).
+6. ~~Fase 4.16: checkbox/spinner de número no padrão visual do site, chat com altura fixa e scroll próprio,
+   limite de 50 mensagens salvas por campanha~~ - feito.
+7. ~~Fase 3: mapa de batalha (upload de imagem + grid configurável), tokens no canvas (Konva),
+   arrastar-e-soltar em tempo real, mestre adiciona/remove tokens~~ - feito. Falta só testar manualmente o
+   arraste ao vivo com duas abas (ver nota no fim da seção Fase 3).
+8. ~~Fase 3.5: modos de sessão (batalha/narrativa), iniciativa/turnos e itens com imagem no
+   inventário~~ - feito, testado com duas abas inclusive pro broadcast ao vivo.
+9. Consumir a base de alcance/área/alvo de armas e magias (Fase 4.15) no grid - hoje o mapa mostra
+   posição dos tokens e destaca quem joga agora, mas ataque/magia ainda não sabem quem está a que
+   distância de quem nele. Ou seguir pra Fase 5 (ferramentas de mestre: notas, NPCs reutilizáveis, fog
+   of war).
 
 ---
-*Última atualização: 2026-08-07.*
+*Última atualização: 2026-08-08.*

@@ -239,9 +239,7 @@ h3 {
   color: var(--text-muted);
 }
 
-.input,
-textarea.input,
-select.input {
+.input {
   padding: 0.55rem 0.7rem;
   border-radius: 6px;
   border: 1px solid var(--border-strong);
@@ -253,7 +251,6 @@ select.input {
 }
 
 .input:focus,
-select.input:focus,
 textarea.input:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -266,6 +263,109 @@ textarea.input:focus {
 .input-sm {
   padding: 0.35rem 0.5rem;
   font-size: 0.85rem;
+}
+
+/* ---------- select ---------- */
+/* A seta nativa do <select> ficava colada na borda direita e o contorno de
+   foco (laranja/vermelho) era pesado demais - troca por um chevron com
+   espaço próprio que inverte quando o menu abre, sem contorno duro.
+   `appearance: base-select` (Chromium recente) deixa o próprio popup de
+   opções estilizável via ::picker(select)/::picker-icon; sem suporte, cai
+   no <select> nativo normal com só o chevron e as cores customizadas. */
+select.input {
+  padding-right: 2.1rem;
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  background-size: 13px 13px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%236e5e45' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8l5 5 5-5'/%3E%3C/svg%3E");
+  cursor: pointer;
+}
+
+select.input.input-sm {
+  padding: 0.35rem 1.7rem 0.35rem 0.5rem;
+  background-position: right 0.5rem center;
+  background-size: 11px 11px;
+}
+
+/* Com `appearance: base-select`, o foco fica num elemento interno do
+   próprio <select> - `:focus` na tag externa não bate, só `:focus-within`. */
+select.input:focus,
+select.input:focus-within {
+  outline: none;
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-strong) 22%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  select.input {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23a99c88' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8l5 5 5-5'/%3E%3C/svg%3E");
+  }
+}
+
+@supports (appearance: base-select) {
+  select.input {
+    appearance: base-select;
+  }
+
+  select.input::picker-icon {
+    display: none;
+  }
+
+  select.input::after {
+    content: "";
+  }
+
+  select.input::picker(select) {
+    appearance: base-select;
+    margin-top: 0.3rem;
+    padding: 0.3rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow);
+  }
+
+  select.input option {
+    padding: 0.45rem 0.6rem;
+    border-radius: 6px;
+    color: var(--text);
+    background: transparent;
+  }
+
+  select.input option:hover,
+  select.input option:focus {
+    background: var(--surface-hover);
+  }
+
+  select.input option:checked {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+}
+
+@supports not (appearance: base-select) {
+  select.input {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+  }
+}
+
+/* Sem `appearance: base-select`, não existe forma confiável entre navegadores de
+   saber que o popup nativo está aberto - o chevron simplesmente não inverte
+   nesse fallback. Com suporte, `:open` é padrão e funciona de verdade. */
+@supports (appearance: base-select) {
+  select.input:open {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%237a1f1f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5-5 5 5'/%3E%3C/svg%3E");
+    border-color: var(--accent-strong);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    select.input:open {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23d9704f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5-5 5 5'/%3E%3C/svg%3E");
+    }
+  }
 }
 
 /* ---------- buttons ---------- */
@@ -475,7 +575,6 @@ textarea.input:focus {
 .checkbox-row input[type="checkbox"] {
   width: 1rem;
   height: 1rem;
-  accent-color: var(--accent);
 }
 
 .skill-mod {
@@ -493,7 +592,90 @@ textarea.input:focus {
 .death-save input[type="checkbox"] {
   width: 1.1rem;
   height: 1.1rem;
-  accent-color: var(--danger);
+}
+
+.death-save input[type="checkbox"]:checked {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.death-save input.death-save-success[type="checkbox"]:checked {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+/* ---------- checkbox ---------- */
+/* Substitui o checkbox nativo do sistema por um quadrado no padrão do site
+   (borda/raio iguais aos inputs, marca de "check" desenhada), mesma lógica
+   do chevron do <select>: visual próprio, comportamento nativo. */
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  flex-shrink: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+input[type="checkbox"]:checked {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 68%;
+}
+
+input[type="checkbox"]:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+input[type="checkbox"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-strong) 22%, transparent);
+}
+
+/* ---------- input numérico ---------- */
+/* Setas nativas do <input type="number"> vinham no estilo bruto do sistema
+   operacional - Firefox esconde completamente (sem forma de restilizar sem
+   JS); Chromium/WebKit ganham um par de chevrons no mesmo tom do resto do
+   tema, redesenhando só o visual do pseudo-elemento, sem tocar no
+   comportamento nativo de incrementar/decrementar. */
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  /* O Chromium só mostra a seta nativa com opacidade 1 no hover (opacidade 0 em
+     repouso, via UA stylesheet) - sem isso, redesenhar só o background-image
+     não sobrescreve essa opacidade herdada e a seta "desaparece" assim que o
+     mouse sai de cima dela após o clique. */
+  opacity: 1;
+  margin: 0;
+  width: 1.1rem;
+  height: 100%;
+  cursor: pointer;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 62%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%236e5e45' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4-4 4 4M6 12l4 4 4-4'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: dark) {
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23a99c88' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4-4 4 4M6 12l4 4 4-4'/%3E%3C/svg%3E");
+  }
 }
 
 table.sheet-table {
@@ -516,14 +698,17 @@ table.sheet-table td {
   border-bottom: 1px solid var(--border);
 }
 
-table.sheet-table input {
+table.sheet-table input:not([type="checkbox"]) {
   width: 100%;
 }
 
 /* ---------- tela de sessão ---------- */
 
 .session-page {
-  flex: 1;
+  /* flex-basis precisa ser "auto" (não o "0%" de "flex: 1") pra herdar o
+     height abaixo como base - com basis 0%, o item vira do tamanho do
+     conteúdo (body cresce sem limite) e ignora o height totalmente. */
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   padding: 1rem 1.25rem;
@@ -645,6 +830,10 @@ table.sheet-table input {
   flex: 1;
   display: grid;
   grid-template-columns: 1fr 360px;
+  /* Sem isso a única linha do grid nasce do tamanho do conteúdo (o padrão
+     é "auto"), então o chat crescia e empurrava a página inteira pra
+     baixo em vez de rolar sozinho lá dentro. */
+  grid-template-rows: minmax(0, 1fr);
   gap: 1rem;
   min-height: 0;
 }
@@ -685,6 +874,110 @@ table.sheet-table input {
   max-width: 360px;
 }
 
+.session-map-container {
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius);
+  background-color: var(--bg-elevated);
+  overflow: hidden;
+  min-height: 0;
+}
+
+.session-display-image {
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius);
+  background-color: var(--bg-elevated);
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.session-display-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.session-map-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+}
+
+.session-map-column .session-map-container,
+.session-map-column .session-grid-placeholder,
+.session-map-column .session-display-image {
+  flex: 1;
+  min-height: 0;
+}
+
+.session-turn-tracker {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 0.5rem 0.75rem;
+}
+
+.session-turn-tracker-round {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.session-turn-tracker-order {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.session-turn-pill {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.85rem;
+  background: var(--bg-elevated);
+}
+
+.session-turn-pill-active {
+  border-color: #f2c14e;
+  background: color-mix(in srgb, #f2c14e 20%, var(--bg-elevated));
+  font-weight: 600;
+}
+
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 2rem;
+}
+
+.image-lightbox img {
+  max-width: 90vw;
+  max-height: 90vh;
+  object-fit: contain;
+  border-radius: var(--radius);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+}
+
+.inventory-item-thumb {
+  width: 28px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+}
+
 .session-chat-panel {
   display: flex;
   flex-direction: column;
@@ -700,4 +993,39 @@ table.sheet-table input {
   border: 1px solid var(--accent);
   border-radius: 6px;
   padding: 0.3rem 0.5rem;
+  font-size: 0.82rem;
+  font-style: italic;
+}
+
+.chat-event svg {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+
+/* ---------- barras de rolagem ---------- */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--accent-strong);
 }

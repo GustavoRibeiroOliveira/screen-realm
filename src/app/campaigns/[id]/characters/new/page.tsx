@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter, useParams } from "next/navigation";
 import {
   ABILITIES,
   ALIGNMENTS,
   LANGUAGES,
+  SKILLS,
   abilityModifier,
   formatModifier,
   getBackgroundLanguageChoices,
@@ -14,11 +15,18 @@ import {
   type Attributes,
   type SpellSlots,
 } from "@/lib/dnd";
-import { CLASSES } from "@/data/dnd5e/classes";
+import { CLASSES, FIGHTING_STYLES } from "@/data/dnd5e/classes";
 import { RACES } from "@/data/dnd5e/races";
 import { BACKGROUNDS } from "@/data/dnd5e/backgrounds";
+import { getSubclassesForClass } from "@/data/dnd5e";
 import type { ClassDefinition } from "@/data/dnd5e/types";
 import { computeArmorClass } from "@/lib/armorClass";
+import {
+  allGrantedSpellsUpToLevel,
+  getCantripQuota,
+  getKnownSpellQuota,
+  needsExpertiseChoice,
+} from "@/lib/classProgression";
 import { AbilityScoreRoller } from "@/components/AbilityScoreRoller";
 
 function hitDieMax(hitDie: string): number {
@@ -98,21 +106,121 @@ export default function NewCharacterPage() {
 
   const allLanguageChoicesMade = chosenLanguages.every((l) => l.trim() !== "");
 
+  // Só Guerreiro escolhe Estilo de Luta já no 1° nível - as demais classes que
+  // ganham essa escolha (Paladino, Patrulheiro) só a recebem depois, via level up.
+  const needsFightingStyleAtCreation = classDefinition.fightingStyleLevel === 1;
+  const fightingStyleChoices = classDefinition.fightingStyleOptions
+    ? FIGHTING_STYLES.filter((s) => classDefinition.fightingStyleOptions!.includes(s.key))
+    : [];
+  const [fightingStyle, setFightingStyle] = useState("");
+  const fightingStyleReady = !needsFightingStyleAtCreation || fightingStyle !== "";
+
+  // Só classes que escolhem subclasse já no 1° nível (Bruxo, Clérigo, Feiticeiro) fazem essa
+  // escolha na criação - as demais recebem a escolha depois, via level up.
+  const needsSubclassAtCreation = classDefinition.subclassChoiceLevel === 1;
+  const subclassChoices = useMemo(() => getSubclassesForClass(classDefinition.key), [classDefinition]);
+  const [subclassKey, setSubclassKey] = useState("");
+  const subclass = subclassChoices.find((s) => s.key === subclassKey);
+  const subclassReady = !needsSubclassAtCreation || subclassKey !== "";
+  const domainGrantedSpells = subclass ? allGrantedSpellsUpToLevel(subclass, 1) : [];
+
+  const skillProficiencies = useMemo(
+    () =>
+      Array.from(new Set([...matchSkillKeysFromText(background.skillProficiencies), ...(race.skillProficiencies ?? [])])),
+    [background, race]
+  );
+
+  // Especialização (Expertise) do Ladino: escolhe 2 perícias já proficientes já no 1° nível.
+  const needsExpertiseAtCreation = needsExpertiseChoice(classDefinition, 1);
+  const [expertiseSkills, setExpertiseSkills] = useState<string[]>(["", ""]);
+  const expertiseReady = !needsExpertiseAtCreation || expertiseSkills.every((s) => s !== "");
+
+  const cantripQuota = getCantripQuota(classDefinition, 1);
+  const spellQuota = finalAttributes ? getKnownSpellQuota(classDefinition, 1, finalAttributes) : 0;
+  const [spellOptions, setSpellOptions] = useState<{ cantrips: string[]; levelOne: string[] }>({
+    cantrips: [],
+    levelOne: [],
+  });
+  const [chosenCantripMap, setChosenCantripMap] = useState<Record<number, string>>({});
+  const [chosenSpellMap, setChosenSpellMap] = useState<Record<number, string>>({});
+  const chosenCantrips = Array.from({ length: cantripQuota }, (_, i) => chosenCantripMap[i] ?? "");
+  const chosenSpells = Array.from({ length: spellQuota }, (_, i) => chosenSpellMap[i] ?? "");
+
+  useEffect(() => {
+    if (cantripQuota === 0 && spellQuota === 0) return;
+    let cancelled = false;
+    Promise.all([
+      fetch(`/api/spells?classKey=${classDefinition.key}&level=0`).then((r) => (r.ok ? r.json() : { names: [] })),
+      fetch(`/api/spells?classKey=${classDefinition.key}&level=1`).then((r) => (r.ok ? r.json() : { names: [] })),
+    ]).then(([cantripsRes, levelOneRes]) => {
+      if (cancelled) return;
+      setSpellOptions({ cantrips: cantripsRes.names ?? [], levelOne: levelOneRes.names ?? [] });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [classDefinition, cantripQuota, spellQuota]);
+
+  const cantripsReady = cantripQuota === 0 || chosenCantrips.filter((c) => c).length === cantripQuota;
+  const spellsReady = spellQuota === 0 || chosenSpells.filter((s) => s).length === spellQuota;
+
+  function setChosenCantripAt(index: number, value: string) {
+    setChosenCantripMap((prev) => ({ ...prev, [index]: value }));
+  }
+
+  function setChosenSpellAt(index: number, value: string) {
+    setChosenSpellMap((prev) => ({ ...prev, [index]: value }));
+  }
+
+  function setExpertiseSkillAt(index: number, value: string) {
+    setExpertiseSkills((prev) => prev.map((s, i) => (i === index ? value : s)));
+  }
+
+  function handleClassChange(name: string) {
+    setClassName(name);
+    setFightingStyle("");
+    setSubclassKey("");
+    setExpertiseSkills(["", ""]);
+    setChosenCantripMap({});
+    setChosenSpellMap({});
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!finalAttributes || hpMax == null || armorClass == null || !allLanguageChoicesMade) return;
+    if (
+      !finalAttributes ||
+      hpMax == null ||
+      armorClass == null ||
+      !allLanguageChoicesMade ||
+      !fightingStyleReady ||
+      !subclassReady ||
+      !expertiseReady ||
+      !cantripsReady ||
+      !spellsReady
+    )
+      return;
     setError(null);
     setLoading(true);
 
     const formData = new FormData(event.currentTarget);
-    const skillProficiencies = matchSkillKeysFromText(background.skillProficiencies);
     const inventory = background.equipmentItems.map((item) => ({
       name: item.name,
       quantity: item.quantity,
       weight: 0,
       category: "Antecedente",
-      equipped: false,
     }));
+
+    const spellSlots = buildInitialSpellSlots(classDefinition);
+    if (spellSlots["1"]) {
+      const domainSpells = subclass ? allGrantedSpellsUpToLevel(subclass, 1) : [];
+      spellSlots["1"] = {
+        ...spellSlots["1"],
+        spells: [
+          ...chosenSpells.filter((s) => s).map((name) => ({ name, prepared: true })),
+          ...domainSpells.map((name) => ({ name, prepared: true })),
+        ],
+      };
+    }
 
     const response = await fetch(`/api/campaigns/${params.id}/characters`, {
       method: "POST",
@@ -132,7 +240,11 @@ export default function NewCharacterPage() {
         languages: [...raceLanguageGrant.fixed, ...chosenLanguages.filter((l) => l.trim() !== "")],
         inventory,
         goldCoins: background.startingGold,
-        spellSlots: buildInitialSpellSlots(classDefinition),
+        cantrips: chosenCantrips.filter((c) => c),
+        spellSlots,
+        fightingStyle: needsFightingStyleAtCreation ? fightingStyle : undefined,
+        subclass: needsSubclassAtCreation ? subclassKey : undefined,
+        expertiseSkills: needsExpertiseAtCreation ? expertiseSkills : undefined,
       }),
     });
 
@@ -164,7 +276,7 @@ export default function NewCharacterPage() {
             <div className="grid-2">
               <div className="field">
                 <label htmlFor="class">Classe</label>
-                <select className="input" id="class" value={className} onChange={(e) => setClassName(e.target.value)}>
+                <select className="input" id="class" value={className} onChange={(e) => handleClassChange(e.target.value)}>
                   {CLASSES.map((c) => (
                     <option key={c.key} value={c.name}>
                       {c.name}
@@ -333,8 +445,132 @@ export default function NewCharacterPage() {
               )}
             </div>
 
+            {needsFightingStyleAtCreation && (
+              <div className="field">
+                <label htmlFor="fightingStyle">Estilo de Luta</label>
+                <select id="fightingStyle" className="input" value={fightingStyle} onChange={(e) => setFightingStyle(e.target.value)}>
+                  <option value="">- selecione -</option>
+                  {fightingStyleChoices.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+                {fightingStyle && (
+                  <p className="muted" style={{ fontSize: "0.8rem", marginTop: "0.3rem" }}>
+                    {fightingStyleChoices.find((s) => s.key === fightingStyle)?.description}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {needsSubclassAtCreation && (
+              <div className="field">
+                <label htmlFor="subclass">{classDefinition.name === "Clérigo" ? "Domínio Divino" : "Subclasse"}</label>
+                <select id="subclass" className="input" value={subclassKey} onChange={(e) => setSubclassKey(e.target.value)}>
+                  <option value="">- selecione -</option>
+                  {subclassChoices.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {needsExpertiseAtCreation && (
+              <div className="field">
+                <label>Especialização (2 perícias já proficientes, bônus de proficiência dobrado)</label>
+                {skillProficiencies.length < 2 ? (
+                  <p className="error">Escolha um antecedente com pelo menos 2 perícias antes.</p>
+                ) : (
+                  <div className="grid-2">
+                    {expertiseSkills.map((value, index) => (
+                      <select
+                        key={index}
+                        className="input"
+                        value={value}
+                        onChange={(e) => setExpertiseSkillAt(index, e.target.value)}
+                      >
+                        <option value="">- selecione -</option>
+                        {skillProficiencies.map((key) => (
+                          <option key={key} value={key}>
+                            {SKILLS.find((s) => s.key === key)?.label ?? key}
+                          </option>
+                        ))}
+                      </select>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {cantripQuota > 0 && (
+              <div className="field">
+                <label>Truques (escolha {cantripQuota})</label>
+                <div className="stack" style={{ gap: "0.4rem" }}>
+                  {chosenCantrips.map((value, index) => (
+                    <select
+                      key={index}
+                      className="input"
+                      value={value}
+                      onChange={(e) => setChosenCantripAt(index, e.target.value)}
+                    >
+                      <option value="">- selecione -</option>
+                      {spellOptions.cantrips
+                        .filter((name) => !chosenCantrips.includes(name) || value === name)
+                        .map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                    </select>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {spellQuota > 0 && (
+              <div className="field">
+                <label>Magias de nível 1 (escolha {spellQuota})</label>
+                <div className="stack" style={{ gap: "0.4rem" }}>
+                  {chosenSpells.map((value, index) => (
+                    <select
+                      key={index}
+                      className="input"
+                      value={value}
+                      onChange={(e) => setChosenSpellAt(index, e.target.value)}
+                    >
+                      <option value="">- selecione -</option>
+                      {spellOptions.levelOne
+                        .filter((name) => !domainGrantedSpells.some((g) => g.toLowerCase() === name.toLowerCase()))
+                        .filter((name) => !chosenSpells.includes(name) || value === name)
+                        .map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                    </select>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {error && <p className="error">{error}</p>}
-            <button className="button" type="submit" disabled={loading || !finalAttributes || !allLanguageChoicesMade}>
+            <button
+              className="button"
+              type="submit"
+              disabled={
+                loading ||
+                !finalAttributes ||
+                !allLanguageChoicesMade ||
+                !fightingStyleReady ||
+                !subclassReady ||
+                !expertiseReady ||
+                !cantripsReady ||
+                !spellsReady
+              }
+            >
               {loading ? "Criando..." : "Criar personagem"}
             </button>
           </form>

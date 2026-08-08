@@ -41,3 +41,6 @@ yarn-error.log*
 next-env.d.ts
 
 /src/generated/prisma
+
+# imagens de mapa enviadas pelo mestre - arquivo local, nunca commitado
+/public/uploads/

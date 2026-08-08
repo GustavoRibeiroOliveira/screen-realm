@@ -4,9 +4,13 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { ChatBox } from "@/components/ChatBox";
 import { SessionCharacterActions } from "@/components/SessionCharacterActions";
+import { SessionRealtime } from "@/components/SessionRealtime";
+import { SessionMapControls } from "@/components/SessionMapControls";
+import { SessionMapLoader } from "@/components/SessionMapLoader";
+import { SessionTurnTracker, type CombatState } from "@/components/SessionTurnTracker";
+import { SessionGiftControls } from "@/components/SessionGiftControls";
 import { DEFAULT_ATTRIBUTES, type Attributes, type CharacterWeapon, type InventoryItem, type SpellSlots } from "@/lib/dnd";
-
-const CHAT_HISTORY_LIMIT = 50;
+import { CHAT_HISTORY_LIMIT } from "@/lib/chat";
 
 export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -20,6 +24,9 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
     where: { id },
     include: {
       characters: { include: { owner: true } },
+      images: { orderBy: { createdAt: "desc" } },
+      activeMapImage: true,
+      activeDisplayImage: true,
     },
   });
 
@@ -33,7 +40,28 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
     notFound();
   }
 
+  const isMaster = campaign.masterId === session.user.id;
   const myCharacters = campaign.characters.filter((character) => character.ownerId === session.user.id);
+
+  const tokens = campaign.activeMapImage
+    ? await prisma.token.findMany({
+        where: { campaignId: campaign.id, mapImageId: campaign.activeMapImage.id },
+        include: { character: { select: { name: true } } },
+        orderBy: { createdAt: "asc" },
+      })
+    : [];
+  const tokenData = tokens.map((token) => ({
+    id: token.id,
+    characterId: token.characterId,
+    label: token.label,
+    color: token.color,
+    characterName: token.character?.name ?? null,
+    gridX: token.gridX,
+    gridY: token.gridY,
+  }));
+
+  const combatState = campaign.combatState as CombatState | null;
+  const activeTokenId = combatState ? combatState.order[combatState.currentIndex]?.tokenId ?? null : null;
 
   const recentMessages = await prisma.chatMessage.findMany({
     where: { campaignId: campaign.id },
@@ -61,8 +89,29 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           <Link href={`/campaigns/${campaign.id}`} className="muted">
             ← Voltar para a campanha
           </Link>
+          <SessionRealtime campaignId={campaign.id} />
         </div>
         <div className="session-toolbar-links">
+          {isMaster && (
+            <SessionMapControls
+              campaignId={campaign.id}
+              mode={campaign.mode}
+              battleGridImages={campaign.images
+                .filter((img) => img.type === "BATTLE_GRID")
+                .map((img) => ({ id: img.id, name: img.name }))}
+              displayImages={campaign.images
+                .filter((img) => img.type === "DISPLAY")
+                .map((img) => ({ id: img.id, name: img.name }))}
+              activeMapImageId={campaign.activeMapImage?.id ?? null}
+              activeDisplayImageId={campaign.activeDisplayImage?.id ?? null}
+              campaignCharacters={campaign.characters.map((c) => ({ id: c.id, name: c.name }))}
+              tokens={tokenData}
+              combatState={combatState}
+            />
+          )}
+          {isMaster && (
+            <SessionGiftControls campaignCharacters={campaign.characters.map((c) => ({ id: c.id, name: c.name }))} />
+          )}
           {myCharacters.length === 0 ? (
             <Link className="button button-secondary button-sm" href={`/campaigns/${campaign.id}/characters/new`}>
               Criar personagem
@@ -86,6 +135,8 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                       alignment: character.alignment,
                       attributes: (character.attributes as Attributes) ?? DEFAULT_ATTRIBUTES,
                       proficiencyBonus: character.proficiencyBonus,
+                      skillProficiencies: (character.skillProficiencies as string[]) ?? [],
+                      savingThrowProficiencies: (character.savingThrowProficiencies as string[]) ?? [],
                       weapons: (character.weapons as CharacterWeapon[]) ?? [],
                       cantrips: (character.cantrips as string[]) ?? [],
                       spellSlots: (character.spellSlots as SpellSlots) ?? {},
@@ -93,6 +144,10 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                       hpMax: character.hpMax,
                       hitDiceTotal: character.hitDiceTotal,
                       hitDiceUsed: character.hitDiceUsed,
+                      deathSaveSuccesses: character.deathSaveSuccesses,
+                      deathSaveFailures: character.deathSaveFailures,
+                      shortRestAvailable: character.shortRestAvailable,
+                      subclass: character.subclass,
                       inventory: (character.inventory as InventoryItem[]) ?? [],
                       equippedArmorName: character.equippedArmorName,
                       hasShieldEquipped: character.hasShieldEquipped,
@@ -101,7 +156,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                       electrumCoins: character.electrumCoins,
                       goldCoins: character.goldCoins,
                       platinumCoins: character.platinumCoins,
-                      sheetUrl: `${base}?tab=Principal`,
+                      sheetUrl: base,
                     }}
                   />
                 </div>
@@ -112,14 +167,55 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       </div>
 
       <div className="session-layout">
-        <div className="session-grid-placeholder">
-          <div className="session-grid-placeholder-inner">
-            <strong>Grid do mapa</strong>
-            <p className="muted" style={{ marginTop: "0.4rem" }}>
-              O tabuleiro interativo (mapa, tokens, movimentação em tempo real) chega na Fase 3. Por enquanto
-              esse é só um espaço reservado.
-            </p>
-          </div>
+        <div className="session-map-column">
+          {campaign.mode === "BATTLE" && <SessionTurnTracker combatState={combatState} />}
+
+          {campaign.mode === "BATTLE" ? (
+            campaign.activeMapImage ? (
+              <div className="session-map-container">
+                <SessionMapLoader
+                  campaignId={campaign.id}
+                  activeMap={{
+                    id: campaign.activeMapImage.id,
+                    url: campaign.activeMapImage.url,
+                    gridColumns: campaign.activeMapImage.gridColumns,
+                    gridRows: campaign.activeMapImage.gridRows,
+                  }}
+                  tokens={tokenData}
+                  myCharacterIds={myCharacters.map((c) => c.id)}
+                  isMaster={isMaster}
+                  activeTokenId={activeTokenId}
+                />
+              </div>
+            ) : (
+              <div className="session-grid-placeholder">
+                <div className="session-grid-placeholder-inner">
+                  <strong>Nenhum mapa ativo</strong>
+                  <p className="muted" style={{ marginTop: "0.4rem" }}>
+                    {isMaster
+                      ? "Envie uma imagem de Grid de Batalha na Área do Mestre e escolha-a no ícone de mapa acima."
+                      : "O mestre ainda não escolheu um mapa pra essa sessão."}
+                  </p>
+                </div>
+              </div>
+            )
+          ) : campaign.activeDisplayImage ? (
+            <div className="session-display-image">
+              {/* eslint-disable-next-line @next/next/no-img-element -- app roda tudo local (public/uploads), sem CDN de otimização de imagem configurado */}
+              <img src={campaign.activeDisplayImage.url} alt="" />
+            </div>
+          ) : (
+            <div className="session-grid-placeholder">
+              <div className="session-grid-placeholder-inner">
+                <strong>Nenhuma imagem sendo exibida</strong>
+                <p className="muted" style={{ marginTop: "0.4rem" }}>
+                  {isMaster
+                    ? "Envie uma imagem de Visualização na Área do Mestre e escolha-a no ícone de cena acima."
+                    : "O mestre ainda não escolheu uma imagem pra essa cena."}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="session-chat-panel">

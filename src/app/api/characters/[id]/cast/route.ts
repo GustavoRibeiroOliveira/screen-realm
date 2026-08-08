@@ -2,12 +2,21 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { formatSpellName, type Attributes, type SpellSlots } from "@/lib/dnd";
+import { abilityModifier, formatSpellName, type Attributes, type SpellSlots } from "@/lib/dnd";
 import { getSpellcastingInfo } from "@/lib/spellcasting";
+import { CLASSES } from "@/data/dnd5e/classes";
+import { getArmorByName } from "@/data/dnd5e/armor";
+import { getSpellEffect } from "@/data/dnd5e/spellEffects";
+import { getSpellCastKind } from "@/data/dnd5e/spellMechanics";
+import { hasArmorProficiencyPenalty } from "@/lib/classProgression";
+import { rollDice, rollDie, formatSignedNumber } from "@/lib/dice";
+import { logChatMessage } from "@/lib/chat";
 
 const castRequestSchema = z.object({
   level: z.number().int().min(0).max(9),
   index: z.number().int().min(0),
+  castAtLevel: z.number().int().min(1).max(9).optional(),
+  advantage: z.boolean().default(false),
 });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -31,17 +40,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Sem permissão para agir com esse personagem" }, { status: 403 });
   }
 
+  const classDefinition = CLASSES.find((c) => c.name === character.class);
+  const armorDef = character.equippedArmorName ? getArmorByName(character.equippedArmorName) : undefined;
+  if (hasArmorProficiencyPenalty(classDefinition, armorDef?.category ?? null, character.hasShieldEquipped)) {
+    return NextResponse.json(
+      { error: "Sem proficiência com a armadura/escudo equipado, não é possível conjurar magias" },
+      { status: 400 }
+    );
+  }
+
   const body = await request.json();
   const parsed = castRequestSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const { level, index } = parsed.data;
+  const { level, index, castAtLevel } = parsed.data;
 
   let spellName: string;
   let updatedSpellSlots: SpellSlots | undefined;
   let slotInfo = "";
+  let effectiveLevel = level;
 
   if (level === 0) {
     const cantrips = (character.cantrips as string[]) ?? [];
@@ -58,25 +77,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!slot || !entry) {
       return NextResponse.json({ error: "Magia não encontrada na ficha" }, { status: 404 });
     }
-    if (slot.used >= slot.total) {
-      return NextResponse.json({ error: "Sem espaços de magia disponíveis nesse círculo" }, { status: 400 });
+
+    effectiveLevel = castAtLevel ?? level;
+    if (effectiveLevel < level) {
+      return NextResponse.json({ error: "Não é possível conjurar num espaço menor que o nível da magia" }, { status: 400 });
+    }
+
+    const consumeSlot = spellSlots[String(effectiveLevel)];
+    if (!consumeSlot || consumeSlot.used >= consumeSlot.total) {
+      return NextResponse.json({ error: "Sem espaços de magia disponíveis nesse nível" }, { status: 400 });
     }
 
     spellName = entry.name;
-    const newUsed = slot.used + 1;
-    updatedSpellSlots = { ...spellSlots, [String(level)]: { ...slot, used: newUsed } };
-    slotInfo = `círculo ${level}, espaço ${newUsed}/${slot.total} usado`;
+    updatedSpellSlots = {
+      ...spellSlots,
+      [String(effectiveLevel)]: { ...consumeSlot, used: consumeSlot.used + 1 },
+    };
+    slotInfo = effectiveLevel === level ? `nível ${level}` : `nível ${level}, com espaço de nível ${effectiveLevel}`;
   }
 
   if (!spellName.trim()) {
     return NextResponse.json({ error: "Essa entrada não tem nome de magia preenchido" }, { status: 400 });
-  }
-
-  if (updatedSpellSlots) {
-    await prisma.character.update({
-      where: { id },
-      data: { spellSlots: updatedSpellSlots },
-    });
   }
 
   const spellcasting = getSpellcastingInfo(
@@ -84,27 +105,82 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     character.attributes as Attributes,
     character.proficiencyBonus
   );
+
+  // Upcasting: magias na tabela de src/data/dnd5e/spellEffects.ts ganham dano/cura calculado
+  // automaticamente, escalando com o espaço usado (Livro do Jogador, "Em Níveis Superiores").
+  let effectText = "";
+  let hpCurrent: number | undefined;
+  if (level > 0) {
+    const effect = getSpellEffect(spellName);
+    const baseDiceMatch = effect?.baseDice.match(/^(\d+)d(\d+)$/i);
+    const extraDiceMatch = effect?.extraDicePerLevel.match(/^(\d+)d(\d+)$/i);
+    if (effect && baseDiceMatch && extraDiceMatch) {
+      const extraLevels = Math.max(0, effectiveLevel - effect.baseLevel);
+      const sides = Number(baseDiceMatch[2]);
+      const count = Number(baseDiceMatch[1]) + extraLevels * Number(extraDiceMatch[1]);
+      const rolls = rollDice(count, sides);
+      const modifier =
+        effect.addAbilityModifier && spellcasting
+          ? abilityModifier((character.attributes as Attributes)[spellcasting.ability])
+          : 0;
+      const flatBonus = effect.flatBonus ?? 0;
+      const total = Math.max(0, rolls.reduce((sum, r) => sum + r, 0) + modifier + flatBonus);
+      const label = effect.kind === "healing" ? "cura" : `dano${effect.damageType ? ` ${effect.damageType}` : ""}`;
+      const modifierText = modifier ? ` ${formatSignedNumber(modifier)}` : "";
+      const flatBonusText = flatBonus ? ` ${formatSignedNumber(flatBonus)}` : "";
+      effectText = ` · ${label}: [${rolls.join(", ")}]${modifierText}${flatBonusText} = ${total}`;
+      if (effect.kind === "healing") {
+        hpCurrent = Math.min(character.hpMax, character.hpCurrent + total);
+      }
+    }
+  }
+
+  if (updatedSpellSlots || hpCurrent !== undefined) {
+    await prisma.character.update({
+      where: { id },
+      data: {
+        ...(updatedSpellSlots ? { spellSlots: updatedSpellSlots } : {}),
+        ...(hpCurrent !== undefined ? { hpCurrent } : {}),
+      },
+    });
+  }
+
+  // Classifica a magia pra vantagem/desvantagem fazer sentido (src/data/dnd5e/spellMechanics.ts):
+  // "attack" - o conjurador rola um ataque de magia, vantagem/desvantagem afeta essa rolagem;
+  // "save" - só o alvo testa resistência contra a CD, a vantagem do conjurador não rola nada;
+  // "support" - nem ataque nem resistência, vantagem também não se aplica.
+  const castKind = getSpellCastKind(spellName);
+
   const extras: string[] = [];
   if (spellcasting) {
-    extras.push(`CD ${spellcasting.saveDC}`);
-    extras.push(`ataque mágico ${spellcasting.attackBonus >= 0 ? "+" : ""}${spellcasting.attackBonus}`);
+    if (castKind === "save") extras.push(`CD ${spellcasting.saveDC}`);
+    if (castKind === "attack") extras.push(`ataque mágico ${formatSignedNumber(spellcasting.attackBonus)}`);
   }
   const extrasText = extras.length > 0 ? ` (${extras.join(", ")})` : "";
 
-  const content = `${character.name} conjurou ${formatSpellName(spellName)} (${slotInfo})${extrasText}`;
+  let attackRollText = "";
+  if (spellcasting && castKind === "attack") {
+    const hasAdvantage = parsed.data.advantage;
+    const rolls = hasAdvantage ? [rollDie(20), rollDie(20)] : [rollDie(20)];
+    const die = hasAdvantage ? Math.max(...rolls) : rolls[0];
+    const total = die + spellcasting.attackBonus;
+    attackRollText = ` · ataque: d20: [${rolls.join(", ")}]${hasAdvantage ? " (vantagem)" : ""} ${formatSignedNumber(spellcasting.attackBonus)} = ${total}`;
+  }
 
-  const message = await prisma.chatMessage.create({
-    data: {
-      campaignId: character.campaignId,
-      authorId: session.user.id,
-      type: "SYSTEM",
-      content,
-      metadata: {
-        kind: "cast",
-        characterName: character.name,
-        spellName,
-        level,
-      },
+  const content = `${character.name} conjurou ${formatSpellName(spellName)} (${slotInfo})${extrasText}${attackRollText}${effectText}`;
+
+  const message = await logChatMessage({
+    campaignId: character.campaignId,
+    authorId: session.user.id,
+    type: "SYSTEM",
+    content,
+    metadata: {
+      kind: "cast",
+      characterName: character.name,
+      spellName,
+      level,
+      castAtLevel: effectiveLevel,
+      castKind,
     },
   });
 

@@ -2,6 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import {
+  DieIcon,
+  InfoIcon,
+  LevelUpIcon,
+  MoonIcon,
+  SparkleIcon,
+  SwordIcon,
+} from "@/components/SessionIcons";
 
 type ChatMessageData = {
   id: string;
@@ -12,10 +20,13 @@ type ChatMessageData = {
   metadata?: { kind?: string } | null;
 };
 
-const EVENT_ICONS: Record<string, string> = {
-  attack: "🎲",
-  cast: "✨",
-  rest: "💤",
+const EVENT_ICONS: Record<string, () => React.ReactElement> = {
+  attack: SwordIcon,
+  cast: SparkleIcon,
+  rest: MoonIcon,
+  check: DieIcon,
+  "raw-roll": DieIcon,
+  "level-up": LevelUpIcon,
 };
 
 export function ChatBox({
@@ -85,7 +96,7 @@ export function ChatBox({
           <div className="stack" style={{ gap: "0.4rem" }}>
             {messages.map((message) => {
               const isSystemEvent = message.type === "SYSTEM";
-              const icon = (message.metadata?.kind && EVENT_ICONS[message.metadata.kind]) || "🔔";
+              const Icon = (message.metadata?.kind && EVENT_ICONS[message.metadata.kind]) || InfoIcon;
               return (
                 <div key={message.id} className={isSystemEvent ? "chat-event" : undefined}>
                   <span className="muted">
@@ -95,8 +106,9 @@ export function ChatBox({
                     })}{" "}
                   </span>
                   {isSystemEvent ? (
-                    <span>
-                      {icon} {message.content}
+                    <span className="row" style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                      <Icon />
+                      {message.content}
                     </span>
                   ) : (
                     <>

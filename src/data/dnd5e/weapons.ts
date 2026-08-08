@@ -15,6 +15,14 @@
  * Bordão, Foice Curta, Machadinha, Martelo Leve, Porrete, Rede, Zarabatana,
  * Arco Longo) com as regras de conversão observadas no próprio texto
  * (1 pé ≈ 0,3 m para alcances; ~0,5 kg por libra para peso).
+ *
+ * Nota sobre `range`/`thrownRange` (adicionados depois, sem alterar nenhum
+ * dos valores acima): pra armas corpo-a-corpo, `range` é o alcance de toque
+ * (1,5 m) ou estendido (3 m, propriedade "alcance"); pra armas à distância,
+ * `range` é a faixa normal/longa já escrita na propriedade "munição". Armas
+ * corpo-a-corpo com a propriedade "arremesso" ganham também `thrownRange`
+ * com a faixa normal/longa de arremesso - os dois alcances coexistem
+ * (ex.: Adaga ataca corpo-a-corpo a 1,5 m OU é arremessada a até 6/18 m).
  */
 
 import type { WeaponDefinition } from "./types";
@@ -29,6 +37,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "0,5 kg",
     properties: ["acuidade", "leve", "arremesso (distância 6/18)"],
+    range: { normal: 1.5, long: null },
+    thrownRange: { normal: 6, long: 18 },
   },
   {
     name: "Azagaia",
@@ -38,6 +48,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "1 kg",
     properties: ["arremesso (distância 9/36)"],
+    range: { normal: 1.5, long: null },
+    thrownRange: { normal: 9, long: 36 },
   },
   {
     name: "Bordão",
@@ -47,6 +59,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "concussão",
     weight: "2 kg",
     properties: ["versátil (1d8)"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Clava Grande",
@@ -56,6 +70,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "concussão",
     weight: "5 kg",
     properties: ["duas mãos"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Foice Curta",
@@ -65,6 +81,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "cortante",
     weight: "1 kg",
     properties: ["leve"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Lança",
@@ -74,6 +92,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "1,5 kg",
     properties: ["arremesso (distância 6/18)", "versátil (1d8)"],
+    range: { normal: 1.5, long: null },
+    thrownRange: { normal: 6, long: 18 },
   },
   {
     name: "Maça",
@@ -83,6 +103,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "concussão",
     weight: "2 kg",
     properties: [],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Machadinha",
@@ -92,6 +114,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "cortante",
     weight: "1 kg",
     properties: ["leve", "arremesso (distância 6/18)"],
+    range: { normal: 1.5, long: null },
+    thrownRange: { normal: 6, long: 18 },
   },
   {
     name: "Martelo Leve",
@@ -101,6 +125,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "concussão",
     weight: "1 kg",
     properties: ["leve", "arremesso (distância 6/18)"],
+    range: { normal: 1.5, long: null },
+    thrownRange: { normal: 6, long: 18 },
   },
   {
     name: "Porrete",
@@ -110,6 +136,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "concussão",
     weight: "1 kg",
     properties: ["leve"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
 
   // Armas Simples à Distância
@@ -121,6 +149,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "1 kg",
     properties: ["munição (distância 24/96)", "duas mãos"],
+    range: { normal: 24, long: 96 },
+    thrownRange: null,
   },
   {
     name: "Besta Leve",
@@ -130,6 +160,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "2,5 kg",
     properties: ["munição (distância 24/96)", "recarga", "duas mãos"],
+    range: { normal: 24, long: 96 },
+    thrownRange: null,
   },
   {
     name: "Dardo",
@@ -139,6 +171,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "0,25 kg",
     properties: ["acuidade", "arremesso (distância 6/18)"],
+    range: { normal: 6, long: 18 },
+    thrownRange: null,
   },
   {
     name: "Funda",
@@ -148,6 +182,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "concussão",
     weight: "–",
     properties: ["munição (distância 9/36)"],
+    range: { normal: 9, long: 36 },
+    thrownRange: null,
   },
 
   // Armas Marciais Corpo-a-Corpo
@@ -159,6 +195,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "cortante",
     weight: "3 kg",
     properties: ["pesada", "alcance", "duas mãos"],
+    range: { normal: 3, long: null },
+    thrownRange: null,
   },
   {
     name: "Cimitarra",
@@ -168,6 +206,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "cortante",
     weight: "1,5 kg",
     properties: ["acuidade", "leve"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Chicote",
@@ -177,6 +217,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "cortante",
     weight: "1,5 kg",
     properties: ["acuidade", "alcance"],
+    range: { normal: 3, long: null },
+    thrownRange: null,
   },
   {
     name: "Espada Curta",
@@ -186,6 +228,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "1 kg",
     properties: ["acuidade", "leve"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Espada Grande",
@@ -195,6 +239,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "cortante",
     weight: "3 kg",
     properties: ["pesada", "duas mãos"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Espada Longa",
@@ -204,6 +250,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "cortante",
     weight: "1,5 kg",
     properties: ["versátil (1d10)"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Glaive",
@@ -213,6 +261,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "cortante",
     weight: "3 kg",
     properties: ["pesada", "alcance", "duas mãos"],
+    range: { normal: 3, long: null },
+    thrownRange: null,
   },
   {
     name: "Lança de Montaria",
@@ -222,6 +272,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "3 kg",
     properties: ["alcance", "especial"],
+    range: { normal: 3, long: null },
+    thrownRange: null,
   },
   {
     name: "Lança Longa",
@@ -231,6 +283,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "9 kg",
     properties: ["pesada", "alcance", "duas mãos"],
+    range: { normal: 3, long: null },
+    thrownRange: null,
   },
   {
     name: "Maça Estrela",
@@ -240,6 +294,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "2 kg",
     properties: [],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Machado Grande",
@@ -249,6 +305,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "cortante",
     weight: "3,5 kg",
     properties: ["pesada", "duas mãos"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Machado de Batalha",
@@ -258,6 +316,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "cortante",
     weight: "2 kg",
     properties: ["versátil (1d10)"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Malho",
@@ -267,6 +327,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "concussão",
     weight: "5 kg",
     properties: ["pesada", "duas mãos"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Mangual",
@@ -276,6 +338,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "concussão",
     weight: "1 kg",
     properties: [],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Martelo de Guerra",
@@ -285,6 +349,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "concussão",
     weight: "1 kg",
     properties: ["versátil (1d10)"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Picareta de Guerra",
@@ -294,6 +360,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "1 kg",
     properties: [],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Rapieira",
@@ -303,6 +371,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "1 kg",
     properties: ["acuidade"],
+    range: { normal: 1.5, long: null },
+    thrownRange: null,
   },
   {
     name: "Tridente",
@@ -312,6 +382,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "2 kg",
     properties: ["arremesso (distância 6/18)", "versátil (1d8)"],
+    range: { normal: 1.5, long: null },
+    thrownRange: { normal: 6, long: 18 },
   },
 
   // Armas Marciais à Distância
@@ -323,6 +395,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "1 kg",
     properties: ["pesada", "munição (distância 45/180)", "duas mãos"],
+    range: { normal: 45, long: 180 },
+    thrownRange: null,
   },
   {
     name: "Besta de Mão",
@@ -332,6 +406,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "1,5 kg",
     properties: ["munição (distância 9/36)", "leve", "recarga"],
+    range: { normal: 9, long: 36 },
+    thrownRange: null,
   },
   {
     name: "Besta Pesada",
@@ -341,6 +417,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "9 kg",
     properties: ["munição (distância 30/120)", "pesada", "recarga", "duas mãos"],
+    range: { normal: 30, long: 120 },
+    thrownRange: null,
   },
   {
     name: "Rede",
@@ -350,6 +428,8 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "–",
     weight: "1,5 kg",
     properties: ["especial", "arremesso (distância 1,5/4,5)"],
+    range: { normal: 1.5, long: 4.5 },
+    thrownRange: null,
   },
   {
     name: "Zarabatana",
@@ -359,5 +439,7 @@ export const WEAPONS: WeaponDefinition[] = [
     damageType: "perfurante",
     weight: "0,5 kg",
     properties: ["munição (distância 7,5/30)", "recarga"],
+    range: { normal: 7.5, long: 30 },
+    thrownRange: null,
   },
 ];

@@ -1,10 +1,38 @@
 import { WEAPONS } from "./weapons";
-import { CLASSES } from "./classes";
+import { CLASSES, FIGHTING_STYLES } from "./classes";
+import { SUBCLASSES } from "./subclasses";
 import { SPELLS } from "./spells";
 import type { SpellDefinition } from "./types";
 
-export { WEAPONS, CLASSES, SPELLS };
-export type { WeaponDefinition, ClassDefinition, ClassSpellSlotRow, SpellDefinition } from "./types";
+export { WEAPONS, CLASSES, SPELLS, FIGHTING_STYLES, SUBCLASSES };
+export type {
+  WeaponDefinition,
+  WeaponRange,
+  ClassDefinition,
+  ClassSpellSlotRow,
+  ClassFeatureLevel,
+  ArmorProficiencyTier,
+  FightingStyleDefinition,
+  SubclassDefinition,
+  SubclassGrantedSpells,
+  SpellDefinition,
+  AbilityKeyName,
+  SpellRangeType,
+  SpellAreaShape,
+  SpellArea,
+  SpellTargetType,
+  SpellAttackType,
+  SavingThrowEffect,
+  SpellMechanics,
+} from "./types";
+
+export function getSubclassesForClass(classKey: string) {
+  return SUBCLASSES.filter((s) => s.classKey === classKey);
+}
+
+export function getSubclassByKey(key: string) {
+  return SUBCLASSES.find((s) => s.key === key);
+}
 
 function normalizeSpellName(name: string): string {
   return name

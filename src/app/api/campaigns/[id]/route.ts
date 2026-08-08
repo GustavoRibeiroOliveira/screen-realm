@@ -2,9 +2,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { broadcastCampaignUpdate } from "@/lib/socketServer";
+import { Prisma } from "@/generated/prisma/client";
 
 const updateCampaignSchema = z.object({
   story: z.string().max(20000).nullish(),
+  activeMapImageId: z.string().nullish(),
+  activeDisplayImageId: z.string().nullish(),
+  mode: z.enum(["BATTLE", "NARRATIVE"]).optional(),
 });
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -29,10 +34,36 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
+  if (parsed.data.activeMapImageId) {
+    const image = await prisma.campaignImage.findUnique({ where: { id: parsed.data.activeMapImageId } });
+    if (!image || image.campaignId !== id || image.type !== "BATTLE_GRID") {
+      return NextResponse.json({ error: "Mapa inválido" }, { status: 400 });
+    }
+  }
+
+  if (parsed.data.activeDisplayImageId) {
+    const image = await prisma.campaignImage.findUnique({ where: { id: parsed.data.activeDisplayImageId } });
+    if (!image || image.campaignId !== id || image.type !== "DISPLAY") {
+      return NextResponse.json({ error: "Imagem inválida" }, { status: 400 });
+    }
+  }
+
+  // Trocar de mapa ativo invalida qualquer ordem de turno em andamento (ela referencia tokens
+  // do mapa anterior).
+  const resetCombat =
+    "activeMapImageId" in parsed.data && parsed.data.activeMapImageId !== campaign.activeMapImageId;
+
+  const data: Prisma.CampaignUncheckedUpdateInput = { ...parsed.data };
+  if (resetCombat) {
+    data.combatState = Prisma.DbNull;
+  }
+
   const updated = await prisma.campaign.update({
     where: { id },
-    data: parsed.data,
+    data,
   });
+
+  broadcastCampaignUpdate(id);
 
   return NextResponse.json({ campaign: updated });
 }

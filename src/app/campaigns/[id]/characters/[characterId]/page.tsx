@@ -100,7 +100,9 @@ export default async function CharacterPage({
           ideals: character.ideals,
           bonds: character.bonds,
           flaws: character.flaws,
-          featuresAndTraits: character.featuresAndTraits,
+          fightingStyle: character.fightingStyle,
+          subclass: character.subclass,
+          expertiseSkills: (character.expertiseSkills as string[]) ?? [],
 
           age: character.age,
           height: character.height,

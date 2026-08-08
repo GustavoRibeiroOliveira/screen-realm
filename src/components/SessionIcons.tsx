@@ -60,10 +60,69 @@ export function SparkleIcon() {
   );
 }
 
+export function DieIcon() {
+  return (
+    <svg {...SHARED_PROPS} aria-hidden="true">
+      <polygon points="12,3 19,7.5 19,16.5 12,21 5,16.5 5,7.5" />
+      <line x1="12" y1="3" x2="12" y2="12" />
+      <line x1="19" y1="7.5" x2="12" y2="12" />
+      <line x1="19" y1="16.5" x2="12" y2="12" />
+      <line x1="12" y1="21" x2="12" y2="12" />
+      <line x1="5" y1="16.5" x2="12" y2="12" />
+      <line x1="5" y1="7.5" x2="12" y2="12" />
+    </svg>
+  );
+}
+
+export function LevelUpIcon() {
+  return (
+    <svg {...SHARED_PROPS} aria-hidden="true">
+      <path d="M6 12 12 6 18 12" />
+      <path d="M6 18 12 12 18 18" />
+    </svg>
+  );
+}
+
+export function InfoIcon() {
+  return (
+    <svg {...SHARED_PROPS} aria-hidden="true">
+      <circle cx="12" cy="12" r="7" />
+      <line x1="12" y1="11" x2="12" y2="16" />
+      <circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function MapIcon() {
+  return (
+    <svg {...SHARED_PROPS} aria-hidden="true">
+      <polygon points="9,4 9,18 4,20 4,6" />
+      <polygon points="15,6 15,20 9,18 9,4" />
+      <polygon points="20,4 20,18 15,20 15,6" />
+      <line x1="9" y1="4" x2="15" y2="6" />
+      <line x1="9" y1="18" x2="15" y2="20" />
+    </svg>
+  );
+}
+
+export function GiftIcon() {
+  return (
+    <svg {...SHARED_PROPS} aria-hidden="true">
+      <rect x="4" y="10" width="16" height="10" rx="1" />
+      <line x1="4" y1="14" x2="20" y2="14" />
+      <line x1="12" y1="10" x2="12" y2="20" />
+      <path d="M12 10c-1.2-3-3-4.5-4.5-4.5A2 2 0 0 0 5.5 7.5c0 1.4 2.4 2.5 6.5 2.5Z" />
+      <path d="M12 10c1.2-3 3-4.5 4.5-4.5A2 2 0 0 1 18.5 7.5c0 1.4-2.4 2.5-6.5 2.5Z" />
+    </svg>
+  );
+}
+
 export function MoonIcon() {
   return (
     <svg {...SHARED_PROPS} aria-hidden="true" fill="currentColor" stroke="none">
-      <path d="M18 12.7A7 7 0 1 1 11.4 3 5.6 5.6 0 0 0 18 12.7Z" />
+      {/* O caminho da lua não nasce centrado no viewBox 24x24 (bbox original y: 3-17,
+          x: 4.5-18) - translate recentra em (12,12), igual aos outros ícones da linha. */}
+      <path d="M18 12.7A7 7 0 1 1 11.4 3 5.6 5.6 0 0 0 18 12.7Z" transform="translate(0.73, 2)" />
     </svg>
   );
 }

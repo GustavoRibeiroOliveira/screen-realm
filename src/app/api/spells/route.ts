@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSpellsForClass } from "@/data/dnd5e";
 
 /**
- * Devolve só os nomes das magias de uma classe num círculo específico —
+ * Devolve só os nomes das magias de uma classe num nível específico -
  * nunca o catálogo completo, pra não obrigar o cliente a carregar as 361
  * magias (~440 KB) só pra popular um <select>.
  */
