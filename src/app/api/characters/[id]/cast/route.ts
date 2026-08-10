@@ -7,16 +7,22 @@ import { getSpellcastingInfo } from "@/lib/spellcasting";
 import { CLASSES } from "@/data/dnd5e/classes";
 import { getArmorByName } from "@/data/dnd5e/armor";
 import { getSpellEffect } from "@/data/dnd5e/spellEffects";
-import { getSpellCastKind } from "@/data/dnd5e/spellMechanics";
+import { getSpellCastKind, getSpellMechanics } from "@/data/dnd5e/spellMechanics";
 import { hasArmorProficiencyPenalty } from "@/lib/classProgression";
 import { rollDice, rollDie, formatSignedNumber } from "@/lib/dice";
 import { logChatMessage } from "@/lib/chat";
+import { gridDistanceMeters, isPointInCone, isPointInLine } from "@/lib/gridDistance";
 
 const castRequestSchema = z.object({
   level: z.number().int().min(0).max(9),
   index: z.number().int().min(0),
   castAtLevel: z.number().int().min(1).max(9).optional(),
   advantage: z.boolean().default(false),
+  targetTokenIds: z.array(z.string()).max(20).optional(),
+  /** Ângulo de mira em graus (magia de área direcional - cone/linha, ver src/lib/gridDistance.ts
+   * pra convenção do ângulo), só faz sentido pra `rangeType === "pessoal"` (origem = próprio
+   * token do conjurador, não precisa de nenhum `targetTokenIds`). */
+  aimAngleDeg: z.number().optional(),
 });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -100,6 +106,137 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Essa entrada não tem nome de magia preenchido" }, { status: 400 });
   }
 
+  // Alvo(s) opcional(is) (tokens no mapa de batalha ativo) - distância/direção sempre recalculada
+  // aqui, nunca confiando no client, antes de consumir qualquer espaço de magia (pra não gastar
+  // espaço numa conjuração que vai ser rejeitada). O primeiro id de `targetTokenIds` serve de alvo
+  // único ou de origem de área sem direção (esfera/cubo/cilindro); a lista inteira serve pra magia
+  // de múltiplos alvos; `aimAngleDeg` serve pra área direcional (cone/linha) com origem no próprio
+  // conjurador - não precisa de nenhum token escolhido, só do ângulo. As demais combinações
+  // (cone/linha à distância/visão, ponto do ambiente) ainda não têm como validar contra um token e
+  // continuam sem checagem, igual sempre foi.
+  let targetNames: string[] = [];
+  const targetTokenIds = parsed.data.targetTokenIds ?? [];
+  const aimAngleDeg = parsed.data.aimAngleDeg;
+  if (targetTokenIds.length > 0 || aimAngleDeg !== undefined) {
+    const mechanics = getSpellMechanics(spellName);
+
+    async function resolveTargetName(token: { characterId: string | null; label: string | null }) {
+      if (!token.characterId) return token.label;
+      const targetCharacter = await prisma.character.findUnique({
+        where: { id: token.characterId },
+        select: { name: true },
+      });
+      return targetCharacter?.name ?? token.label;
+    }
+
+    const isSingleTarget =
+      mechanics?.targetType === "single-creature" ||
+      mechanics?.targetType === "single-object" ||
+      mechanics?.targetType === "single-creature-or-object";
+
+    if (isSingleTarget && mechanics) {
+      const maxRange =
+        mechanics.rangeType === "distancia" ? mechanics.rangeMeters : mechanics.rangeType === "toque" ? 1.5 : null;
+      if (maxRange !== null) {
+        const [ownToken, targetToken] = await Promise.all([
+          prisma.token.findFirst({ where: { characterId: id } }),
+          prisma.token.findUnique({ where: { id: targetTokenIds[0] } }),
+        ]);
+        if (!ownToken || !targetToken || targetToken.campaignId !== character.campaignId) {
+          return NextResponse.json({ error: "Alvo inválido" }, { status: 400 });
+        }
+        const distance = gridDistanceMeters(ownToken, targetToken);
+        if (distance > maxRange) {
+          return NextResponse.json(
+            { error: `Alvo fora de alcance (${distance}m, alcance máximo ${maxRange}m)` },
+            { status: 400 }
+          );
+        }
+        const name = await resolveTargetName(targetToken);
+        if (name) targetNames = [name];
+      }
+    } else if (
+      mechanics?.targetType === "area" &&
+      mechanics.area &&
+      (mechanics.area.shape === "esfera" || mechanics.area.shape === "cubo" || mechanics.area.shape === "cilindro") &&
+      ((mechanics.rangeType === "distancia" && mechanics.rangeMeters !== null) || mechanics.rangeType === "pessoal")
+    ) {
+      const area = mechanics.area;
+      const [ownToken, originToken] = await Promise.all([
+        prisma.token.findFirst({ where: { characterId: id } }),
+        prisma.token.findUnique({ where: { id: targetTokenIds[0] } }),
+      ]);
+      if (!ownToken || !originToken || originToken.campaignId !== character.campaignId) {
+        return NextResponse.json({ error: "Alvo inválido" }, { status: 400 });
+      }
+      // Área "pessoal" (ex: Onda Trovejante) nasce sempre no próprio conjurador, sem checagem de
+      // distância - só as de rangeType "distancia" (ex: Bola de Fogo) precisam de um centro
+      // escolhido dentro do alcance.
+      if (mechanics.rangeType === "distancia" && mechanics.rangeMeters !== null) {
+        const distanceToOrigin = gridDistanceMeters(ownToken, originToken);
+        if (distanceToOrigin > mechanics.rangeMeters) {
+          return NextResponse.json(
+            { error: `Centro da área fora de alcance (${distanceToOrigin}m, alcance máximo ${mechanics.rangeMeters}m)` },
+            { status: 400 }
+          );
+        }
+      }
+      const areaTokens = await prisma.token.findMany({ where: { mapImageId: originToken.mapImageId } });
+      const radius = area.shape === "cubo" ? area.size / 2 : area.size;
+      const affected = areaTokens.filter((t) => gridDistanceMeters(originToken, t) <= radius);
+      const names = await Promise.all(affected.map((t) => resolveTargetName(t)));
+      targetNames = names.filter((n): n is string => !!n);
+    } else if (
+      mechanics?.targetType === "area" &&
+      mechanics.area &&
+      (mechanics.area.shape === "cone" || mechanics.area.shape === "linha") &&
+      mechanics.rangeType === "pessoal" &&
+      aimAngleDeg !== undefined
+    ) {
+      // Área direcional (cone/linha) - origem é sempre o próprio conjurador, só falta o ângulo de
+      // mira (calculado de novo aqui, nunca confiando no que o client mandou como afetado).
+      const area = mechanics.area;
+      const ownToken = await prisma.token.findFirst({ where: { characterId: id } });
+      if (!ownToken) {
+        return NextResponse.json({ error: "Personagem sem token no mapa" }, { status: 400 });
+      }
+      const areaTokens = await prisma.token.findMany({ where: { mapImageId: ownToken.mapImageId } });
+      const affected = areaTokens.filter((t) =>
+        area.shape === "cone"
+          ? isPointInCone(ownToken, t, aimAngleDeg, area.size)
+          : isPointInLine(ownToken, t, aimAngleDeg, area.size, area.size2 ?? 1.5)
+      );
+      const names = await Promise.all(affected.map((t) => resolveTargetName(t)));
+      targetNames = names.filter((n): n is string => !!n);
+    } else if (mechanics?.targetType === "multiple-creatures") {
+      const maxRange =
+        mechanics.rangeType === "distancia" ? mechanics.rangeMeters : mechanics.rangeType === "toque" ? 1.5 : null;
+      if (maxRange !== null) {
+        const maxTargets = mechanics.maxTargets ?? targetTokenIds.length;
+        const ids = targetTokenIds.slice(0, maxTargets);
+        const ownToken = await prisma.token.findFirst({ where: { characterId: id } });
+        if (!ownToken) {
+          return NextResponse.json({ error: "Alvo inválido" }, { status: 400 });
+        }
+        const tokens = await prisma.token.findMany({ where: { id: { in: ids } } });
+        for (const t of tokens) {
+          if (t.campaignId !== character.campaignId) {
+            return NextResponse.json({ error: "Alvo inválido" }, { status: 400 });
+          }
+          const distance = gridDistanceMeters(ownToken, t);
+          if (distance > maxRange) {
+            return NextResponse.json(
+              { error: `Alvo fora de alcance (${distance}m, alcance máximo ${maxRange}m)` },
+              { status: 400 }
+            );
+          }
+        }
+        const names = await Promise.all(tokens.map((t) => resolveTargetName(t)));
+        targetNames = names.filter((n): n is string => !!n);
+      }
+    }
+  }
+
   const spellcasting = getSpellcastingInfo(
     character.class,
     character.attributes as Attributes,
@@ -167,7 +304,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     attackRollText = ` · ataque: d20: [${rolls.join(", ")}]${hasAdvantage ? " (vantagem)" : ""} ${formatSignedNumber(spellcasting.attackBonus)} = ${total}`;
   }
 
-  const content = `${character.name} conjurou ${formatSpellName(spellName)} (${slotInfo})${extrasText}${attackRollText}${effectText}`;
+  const targetPart = targetNames.length > 0 ? ` em ${targetNames.join(", ")}` : "";
+  const content = `${character.name} conjurou ${formatSpellName(spellName)}${targetPart} (${slotInfo})${extrasText}${attackRollText}${effectText}`;
 
   const message = await logChatMessage({
     campaignId: character.campaignId,
@@ -178,6 +316,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       kind: "cast",
       characterName: character.name,
       spellName,
+      targetNames,
       level,
       castAtLevel: effectiveLevel,
       castKind,

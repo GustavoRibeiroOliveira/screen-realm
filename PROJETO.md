@@ -25,7 +25,7 @@ Isso é essencially um **editor colaborativo em tempo real** (como Figma/Google 
 - Área de notas da campanha (história, acontecimentos, anotações privadas do mestre)
 - Biblioteca de NPCs/monstros reutilizáveis (stat blocks)
 - Rastreador de iniciativa/turnos
-- Fog of war / revelar áreas do mapa progressivamente
+- ~~Fog of war / revelar áreas do mapa progressivamente~~ - fora de escopo (decisão do usuário, ver Fase 5)
 - Múltiplos mapas por campanha, trocar o mapa ativo da sessão
 - Visão privada do mestre vs. visão dos jogadores (esconder tokens/informação)
 
@@ -387,6 +387,565 @@ bilhete) direto pro inventário de um jogador específico.
   inventário da sessão com a miniatura clicável abrindo o lightbox, e confirmado com duas abas que a
   troca de modo se propaga ao vivo (validando a correção do `broadcastCampaignUpdate`).
   `tsc --noEmit`/`eslint` limpos o tempo todo
+
+### Fase 3.6 — Separar o servidor de socket pra rodar em produção (2026-08-08) - concluída
+
+Motivação: o app foi pro GitHub e o projeto foi criado na Vercel, mas a Vercel não executa servidor
+customizado (`server.ts`) - ela builda com `next build` e serve via função serverless. Sem separar,
+chat ao vivo, presença online, arraste de token e todo `campaign:update` parariam de funcionar assim
+que o app fosse pro ar. Decisão do usuário: Next.js + banco (Neon) na Vercel; o servidor de Socket.IO
+roda localmente no PC do usuário durante as sessões, exposto via `cloudflared tunnel --url` (túnel
+anônimo, sem custo, mas com URL nova a cada execução - ver seção 6.1 pra rotina completa).
+
+- [x] Autenticação do socket parou de depender de cookie (só funcionava por app e socket serem o
+  mesmo domínio). Novo fluxo, igual em dev e produção: cliente busca `GET /api/socket-token?campaignId=`
+  (rota Next.js, confere pertencimento à campanha, já existia essa checagem só que inline no
+  `server.ts`) que devolve um JWT de 5 min assinado com `AUTH_SECRET` via `jose` (`src/lib/socketAuth.ts`,
+  já era dependência transitiva do `next-auth` v5); o socket manda esse token no `join-campaign` em
+  vez do `campaignId` cru
+- [x] `src/lib/socketRuntime.ts` (novo) - extraiu de dentro do `server.ts` toda a lógica de conexão
+  (presença, `join-campaign` via token, relay de `token:move`, `disconnect`), agora compartilhada
+  entre `server.ts` (dev) e `socket-server.ts` (novo, entrypoint só de Socket.IO, sem Next.js nem
+  Prisma - roda localmente em produção)
+- [x] `broadcastCampaignUpdate` (`src/lib/socketServer.ts`) virou `async` e passou a ramificar: se
+  `SOCKET_SERVER_URL` estiver setada (produção), vira um `POST /internal/broadcast` autenticado por
+  `INTERNAL_API_SECRET`; sem essa variável (dev), continua chamando `getIO()` direto, como sempre foi.
+  Os 9 pontos que chamavam essa função sem `await` ganharam `await` - importante em ambiente
+  serverless, onde a função da Vercel pode congelar logo depois de responder, então esse aviso precisa
+  terminar antes da resposta, não depois
+- [x] `socket-server.ts` não toca no banco - pertencimento à campanha já foi conferido na hora de
+  emitir o token (que roda na Vercel, com acesso ao Prisma/Neon); o processo local só confere
+  assinatura/validade do token, então não precisa de `DATABASE_URL` nem `@prisma/client`
+- [x] `scripts/update-socket-url.ps1` (novo) - recebe a URL do túnel gerada pelo `cloudflared`,
+  atualiza `NEXT_PUBLIC_SOCKET_URL`/`SOCKET_SERVER_URL` na Vercel via `vercel env` e dispara
+  `vercel --prod` (obrigatório porque variável `NEXT_PUBLIC_*` fica fixada no build, não é lida em
+  runtime - ver `node_modules/next/dist/docs/01-app/02-guides/environment-variables.md`)
+- [x] Testado: dev local (`npm run dev`) sem nenhuma variável nova continua idêntico - chat, presença
+  e `campaign:update` funcionando ao vivo entre duas abas, confirmando que o token novo em
+  `/api/socket-token` não quebrou nada do fluxo já validado antes. `tsc --noEmit`/`eslint` limpos.
+  **Não testado nesta rodada** (depende de infraestrutura do usuário - `cloudflared` instalado,
+  Vercel CLI logado): a rotina completa de produção com o túnel de verdade. Passo a passo em 6.1.
+
+### Fase 3.7 — Cloudflare R2 pra upload de imagem em produção (2026-08-08) - concluída
+
+Motivação: `public/uploads/` (mapas, imagens de cena, imagens de item presenteadas) funciona em dev,
+mas o filesystem da Vercel é efêmero - qualquer arquivo gravado lá some no próximo deploy/cold start.
+Decisão do usuário: dev continua salvando em disco (sem mudança nenhuma); só produção usa R2.
+
+- [x] `src/lib/storage.ts` (novo) - `validateImageFile()` (mimetype/tamanho, extraído das duas rotas
+  de upload que tinham essa validação duplicada) e `saveUploadedImage()`, que decide entre disco
+  (`process.env.NODE_ENV !== "production"`) e R2 num lugar só
+- [x] `src/lib/r2.ts` (novo) - `uploadToR2()` via `@aws-sdk/client-s3` (API S3-compatível do R2,
+  `region: "auto"`, endpoint `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`). Cliente só é
+  construído na hora do upload (não no topo do módulo), pra não exigir as credenciais em ambientes
+  que nunca sobem imagem de verdade
+- [x] `src/app/api/campaigns/[id]/images/upload/route.ts` e
+  `src/app/api/characters/[id]/inventory/gift/route.ts` passaram a usar `storage.ts` em vez de
+  `mkdir`/`writeFile` inline - tira a duplicação de validação que existia entre as duas rotas
+- [x] `.env.example` (novo, substituiu o antigo `.env.socket.example`) documenta todas as variáveis
+  do projeto num lugar só, deixando claro quais são só-produção: `R2_ACCOUNT_ID`,
+  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL_BASE`. `.gitignore`
+  ajustado (`!.env*.example`) pra esses modelos ficarem commitados mesmo com `.env*` ignorado
+- [x] Testado: `npm run dev` sem nenhuma credencial de R2 configurada continua salvando em
+  `public/uploads/` normalmente (upload de imagem de campanha e de item testados de ponta a ponta,
+  arquivo confirmado em disco) - confirma que o branch por `NODE_ENV` não quebrou o fluxo de dev.
+  `tsc --noEmit`/`eslint` limpos. **Não testado nesta rodada**: o caminho de produção de verdade
+  (subir pro R2), porque depende do usuário ter criado o bucket e as credenciais - só a lógica e o
+  fallback de dev foram verificados.
+
+### Fase 3.8 — Alcance/área/alvo de armas e magias no grid (2026-08-09) - concluída
+
+Consumiu a base de dados parametrizada na Fase 4.15 (alcance de arma em metros, alcance/tipo de alvo
+de magia), até então desconectada de qualquer tela. Escopo consciente: só ataque/magia de alvo único
+(`targetType`: `single-creature`/`single-object`/`single-creature-or-object`) - área de efeito,
+múltiplos alvos e o alcance alternativo de arremesso (`thrownRange`) ficam pra depois.
+
+- [x] `src/lib/gridDistance.ts` (novo) - 1 quadrado de grid = 1,5 m (conversão que o catálogo já usa,
+  conferida batendo `RaceDefinition.speed` com o padrão de `Character.speed`), distância entre
+  tokens pela regra "5-5-5" do D&D 5e (`Math.max(|dx|, |dy|) * 1.5`)
+- [x] `POST /api/characters/[id]/attack` e `.../cast` ganharam `targetTokenId` opcional - servidor
+  busca os dois tokens no banco e recalcula a distância ele mesmo (nunca confia em nada vindo do
+  client, mesmo padrão que a desvantagem de proficiência de armadura já seguia). Arma: dentro do
+  alcance normal funciona igual a hoje; entre normal e longo força desvantagem (combinada via OU com
+  a desvantagem de armadura já existente); além do alcance máximo rejeita com 400 sem rolar dado
+  nenhum. Magia: só valida quando o alvo é único e o alcance é numérico (`"distancia"`) ou de toque
+  (`"toque"` = 1,5 m) - as demais (pessoal/visão/ilimitado/especial, ou de área/múltiplos alvos) não
+  validam nada, igual a hoje. Nome do alvo passou a aparecer na mensagem de chat e no `metadata`
+- [x] `SessionCharacterActions.tsx` ganhou prop `mapTokens` (passada por `session/page.tsx` só
+  quando `campaign.mode === "BATTLE"`) - campo "Alvo" nos painéis de Ataque e Magias com a distância
+  calculada em tempo real; cada arma no painel de Ataque mostra a distância até o alvo escolhido e
+  se está em alcance longo/fora de alcance, com o botão "Atacar" desabilitado quando fora de alcance
+- [x] Testado de ponta a ponta com um mapa de batalha e três tokens (personagem + 2 NPCs a
+  distâncias diferentes): seletor de alvo mostrando distância certa, ataque num alvo adjacente sem
+  penalidade, ataque num alvo em alcance longo aplicando desvantagem automaticamente (confirmado na
+  rolagem e na mensagem de chat), ataque num alvo fora de alcance rejeitado tanto pela UI (botão
+  desabilitado) quanto direto na API (bypassando a UI, confirma que a validação é do servidor, não
+  só decoração de tela), conjuração dentro e fora do alcance da magia, e o caso de regressão sem
+  alvo selecionado funcionando idêntico a antes. `tsc --noEmit`/`eslint` limpos
+- [x] Correção pedida pelo usuário: `SessionMap.tsx` calculava `cellWidth`/`cellHeight` separados
+  (largura da imagem ÷ colunas, altura ÷ linhas), então uma imagem com proporção diferente da
+  configuração de colunas×linhas saía com célula retangular, não quadrada (a distância em metros não
+  era afetada, é calculada em coordenada de grid, não pixel - só o desenho ficava errado). Virou um
+  único `cellSize = Math.min(largura/colunas, altura/linhas)`, usado em todo o arquivo (raio/texto do
+  token, linhas do grid, snap de arraste) - garante quadrado de verdade sempre, mesmo que sobre uma
+  margem fina de um lado quando a imagem não bate exatamente com colunas×linhas. Perguntei também se
+  fazia sentido trocar 1 quadrado de 1,5 m pra 1 m (deixaria os números de distância sempre
+  inteiros), mas o usuário decidiu manter 1,5 m - é a conversão de "1 quadrado = 5 pés" que os dados
+  de alcance da Fase 4.15 já assumem, trocar não simplificaria a fórmula (mesma conta, só o valor da
+  constante muda) e desalinharia dos alcances já extraídos do livro. Testado forçando uma imagem
+  800×400 com grid 20×20 configurado: antes ficaria 40×20px por célula (esticada), depois do fix saiu
+  20×20px exato (confirmado inspecionando a geometria das linhas do Konva em tempo de execução)
+
+### Fase 3.9 — Arremesso, área e múltiplos alvos (2026-08-09) - concluída
+
+Terminou o que a Fase 3.8 deixou de fora de propósito: alcance alternativo de arremesso
+(`thrownRange`), magia de área (só formas sem direção - esfera/cubo/cilindro) e magia de múltiplos
+alvos. Destaque visual de "quem está no alcance" desenhado no mapa continua fora do escopo (é
+cosmético, não lógica de ataque/magia).
+
+- [x] `POST /api/characters/[id]/attack` ganhou `thrown: boolean` - quando marcado e a arma tem
+  `thrownRange` (ex: Adaga - corpo-a-corpo a 1,5 m OU arremessada a 6/18 m), a checagem de
+  alcance/desvantagem usa `thrownRange` em vez de `range`; marcado numa arma sem `thrownRange`
+  rejeita com 400. Sem essa opção, arma continua usando `range` normal, igual sempre foi
+- [x] `POST /api/characters/[id]/cast` trocou `targetTokenId` por `targetTokenIds: string[]` -
+  branch por `getSpellMechanics(spellName)?.targetType`: alvo único continua igual (primeiro id);
+  `"area"` com forma `esfera`/`cubo`/`cilindro` (as únicas sem direção) trata o primeiro id como
+  **centro** da área, busca todos os tokens do mesmo mapa e mantém os que caem dentro do raio
+  (`size` pra esfera/cilindro, `size / 2` pra cubo - distância Chebyshev ≤ metade do lado já
+  descreve um quadrado exato, encaixe natural com a regra "5-5-5" já usada); `multiple-creatures`
+  valida cada id (até `maxTargets`) contra o alcance, igual a alvo único, só que em lista. `cone` e
+  `linha` (dependem de direção, não só de um ponto) continuam sem validação, igual sempre foi.
+  `metadata.targetName` virou `targetNames: string[]`, unidos com ", " na mensagem de chat
+- [x] `SessionCharacterActions.tsx`: painel de Ataque ganhou checkbox "Arremessar" por arma (só
+  aparece nas que têm `thrownRange`), com o texto de distância/alcance reagindo a qual range está
+  ativo; painel de Magias trocou o `<select>` de alvo único por uma lista de checkbox (mesmo texto
+  de distância de antes) - o mesmo controle serve pra alvo único, origem de área e múltiplos alvos,
+  o servidor decide o que fazer com a lista de acordo com a magia escolhida
+- [x] Testado de ponta a ponta: Adaga rejeitada em alcance corpo-a-corpo (1,5 m) contra alvo a
+  7,5 m, aceita com desvantagem de alcance longo ao marcar "Arremessar" (thrownRange 6/18);
+  Bola de Fogo (esfera, raio 6 m) centrada num token acertando os 2 tokens dentro do raio e
+  ignorando corretamente um token a 10,5 m (fora); Ajuda (até 3 alvos, alcance 9 m) aceitando 2
+  alvos dentro do alcance e rejeitando quando um dos alvos marcados está fora; fluxo completo pela
+  UI de verdade (marcar checkbox de alvo + clicar Conjurar) reproduzindo o mesmo resultado dos
+  testes diretos na API. `tsc --noEmit`/`eslint` limpos
+
+### Fase 3.10 — Mirar ataque/magia direto no mapa (2026-08-09) - concluída
+
+Pedido do usuário: em vez de escolher alvo numa lista/`<select>` no painel, clicar em "Atacar"/
+"Conjurar" deveria trocar o cursor por uma espada/magia, passar o mouse sobre um inimigo no mapa
+mostra se está no alcance (contorno verde/vermelho + texto perto do cursor), e clicar nele executa
+a ação. Pra magia de área, passar o mouse sobre um alvo em potencial mostra a área desenhada e
+destaca em verde quem seria atingido.
+
+- [x] `src/components/SessionTargetingContext.tsx` (novo) - `SessionTargetingProvider`/
+  `useSessionTargeting()`, estado só local do navegador (não sincroniza por socket - só o
+  resultado final do ataque/magia precisa aparecer pra todo mundo, e isso já acontece pelo
+  `broadcastCampaignUpdate` que as rotas já disparam). `confirmTarget` centraliza o mesmo `fetch`
+  que `SessionCharacterActions` já fazia, reaproveitado tanto pelo clique no mapa quanto (indireta
+  mente) pelo fluxo antigo
+- [x] `session/page.tsx` envolve a página inteira no Provider, resolvendo o problema de
+  `SessionMap` e `SessionCharacterActions` serem componentes irmãos sem estado em comum
+- [x] `SessionCharacterActions.tsx`: quando o personagem tem token no mapa ativo, "Atacar" (arma) e
+  "Conjurar" (magia de alvo único ou de área esfera/cubo/cilindro) chamam
+  `startAttackTargeting`/`startCastTargeting` e fecham o painel, em vez de disparar a ação na hora.
+  O `<select>` de alvo único do painel de Ataque virou desnecessário e foi removido (só existia
+  quando havia token no mapa, exatamente a condição que agora sempre vira mira no mapa); a lista de
+  checkbox do painel de Magias continua existindo só pra magia de múltiplos alvos, que não entrou
+  no escopo desta rodada
+- [x] `SessionMap.tsx` ganhou a parte visual: cursor nativo escondido (`cursor: none`) enquanto
+  mirando, um `<div>` HTML flutuante seguindo o mouse com o ícone de espada/magia
+  (`SessionIcons.tsx`) e borda verde/vermelha/cinza + texto curto; hover em cada token recalcula a
+  distância com `gridDistanceMeters` (já existia) contra o alcance da arma/magia (mesma lógica das
+  rotas de ataque/conjuração); pra magia de área desenha uma prévia semitransparente (círculo pra
+  esfera/cilindro, quadrado pra cubo) centrada no token sob o mouse e destaca em verde todo mundo
+  dentro do raio; clique confirma via `confirmTarget`. Esc cancela a qualquer momento. Tokens não
+  ficam mais arrastáveis enquanto mirando, pra não confundir clique-pra-mirar com clique-pra-arrastar
+- [x] Testado: `tsc --noEmit`/`eslint` limpos; confirmado que clicar em "Atacar"/"Conjurar" ativa a
+  mira corretamente (painel fecha, cursor nativo some, `<div>` flutuante aparece) e que Esc cancela
+  (cursor volta ao normal, `<div>` some) - ambos verificados disparando os eventos reais (clique,
+  `keydown`) e inspecionando o DOM resultante. **Não testado nesta rodada** (mesma limitação já
+  registrada na Fase 3 pro arraste de token): o hover/clique de verdade em cima de um token do
+  Konva não responde a eventos de mouse simulados via JavaScript nesta ferramenta de navegador
+  (testei `mousemove`/`pointermove` em vários alvos - canvas, wrapper do Konva - sem sucesso), e
+  captura de tela/mouse nativo não está disponível nesta sessão pra simular de outro jeito. A
+  lógica de alcance/área foi revisada com cuidado e reaproveita exatamente o que já foi testado nas
+  Fases 3.8/3.9 (mesmas funções, mesmas regras), mas vale testar manualmente passando o mouse sobre
+  os inimigos numa sessão de verdade antes de confiar 100% no feedback visual
+
+### Fase 3.11 — Seis ajustes de teste real: chat, select, magia de área própria, cancelar com botão direito, alinhamento do mapa, fundo borrado (2026-08-09) - concluída
+
+Lista de 6 ajustes vindos de teste real da sessão pelo usuário (bugs e refinamentos de UX que só
+apareceriam usando a Fase 3.10 de verdade, algo que eu não conseguia testar sozinho por limitação
+da ferramenta de navegador).
+
+- [x] `ChatBox.tsx`: painel de mensagens ganhou `ref` + `useEffect` que faz `scrollTop =
+  scrollHeight` sempre que a última mensagem mudar - rola sozinho pra mensagem mais nova
+- [x] `globals.css`: `select.input:focus`/`:focus-within` unificado pra usar exatamente o mesmo
+  `outline: 2px solid var(--accent); outline-offset: 1px` que `.input:focus` já usava (antes o
+  select tinha `box-shadow` num estilo diferente, deixando o contorno nativo do navegador
+  aparecer por baixo em alguns temas de SO)
+- [x] Magia de área centrada no próprio conjurador (`rangeType: "pessoal"`, ex: Onda Trovejante)
+  agora funciona: `SessionMap.tsx` ganhou o conceito de `areaOriginMode: "hover" | "self"` -
+  "hover" é o comportamento antigo (escolher um token-alvo como centro, ex: Bola de Fogo,
+  `rangeType: "distancia"`), "self" mostra a prévia da área direto centrada no próprio token ao
+  entrar em mira (sem precisar passar o mouse em nada) e qualquer clique no mapa confirma a
+  conjuração. `POST /api/characters/[id]/cast` ganhou o mesmo branch pra `rangeType === "pessoal"`,
+  sem checagem de distância (a área sempre nasce no próprio conjurador)
+- [x] Botão direito cancela a mira: `onContextMenu` no `Stage` chama `preventDefault()` (não abre o
+  menu do navegador) e `cancelTargeting()`. Esc continua funcionando também, só o texto do cursor
+  flutuante que passou a anunciar "botão direito cancela" em vez de "Esc cancela"
+- [x] Suspeita de desalinhamento entre grid/token e posição real de clique quando a imagem do mapa
+  não tem a mesma proporção do grid configurado: `Stage` ganhou `x`/`y` calculados
+  (`stageX`/`stageY`) pra centralizar o conteúdo escalado dentro da caixa disponível, em vez de
+  ficar grudado no canto superior esquerdo. Por ser deslocamento do `Stage` inteiro (não cálculo
+  manual por elemento), Konva ajusta desenho e detecção de clique/hover juntos automaticamente -
+  esse é meu palpite mais concreto pro bug relatado, mas não é uma causa-raiz 100% confirmada
+  (mesma limitação de mouse simulado abaixo)
+- [x] Fundo desfocado (`object-fit: cover` + `blur(24px)` + leve `scale(1.1)`, atrás do conteúdo
+  principal via ordem no DOM) nas duas telas onde uma imagem pode sobrar espaço vazio: mapa de
+  batalha (`SessionMap.tsx`, atrás do `Stage`) e imagem de narrativa (`session/page.tsx`,
+  `.session-display-image`, que ganhou duas `<img>` - `-backdrop` e `-foreground` - em vez de uma só)
+- [x] Testado: `tsc --noEmit`/`eslint` limpos. No navegador, com clique real (não só evento
+  simulado) trazendo foco de verdade pra aba - descobri nesta rodada que `document.hasFocus()`
+  precisa ser `true` pra `:focus` bater em `getComputedStyle`, então usei clique real + Tab pra
+  navegar entre campos: confirmei que `<select>` focado mostra exatamente `outline: 2px solid
+  rgb(122, 31, 31)` (mesma cor/largura/offset do `<input>` de texto ao lado). Enviei mensagem nova
+  no chat e confirmei `scrollTop + clientHeight === scrollHeight` depois do refresh (rolou sozinho
+  até o fim). Inspecionei o DOM do mapa de batalha e confirmei que o `<img class="session-map-
+  backdrop">` existe com `object-fit: cover; filter: blur(24px) brightness(0.6); transform:
+  scale(1.1)` computados corretamente atrás do canvas do Konva. **Não testado nesta rodada** (mesma
+  limitação já registrada na Fase 3.10): hover/clique de verdade em cima de um token do Konva não
+  responde a eventos de mouse simulados via JavaScript nesta ferramenta, então não deu pra
+  confirmar ao vivo a prévia de área da Onda Trovejante, o cancelamento com botão direito, nem se
+  o alinhamento clique-vs-token realmente ficou certo com uma imagem de proporção bem diferente do
+  grid (o mapa usado no teste já tinha proporção igual ao container, então o deslocamento
+  `stageX`/`stageY` calculado foi 0 - não é um caso de teste forte pra essa correção específica).
+  Vale confirmar manualmente numa sessão de verdade, em especial testar com uma imagem de mapa que
+  não bata com a proporção do grid configurado.
+
+### Fase 3.12 — Investigação a fundo dos 2 bugs que sobraram da Fase 3.11 (2026-08-09) - concluída
+
+O usuário testou a Fase 3.11 e relatou que dois dos seis itens continuavam quebrados: Onda
+Trovejante ainda conjurava sozinha ao clicar em "Conjurar" (sem mostrar prévia nem esperar um
+segundo clique), e o ataque continuava com a posição de clique errada. Dessa vez, em vez de só
+revisar o código, criei uma conta e campanha de teste descartáveis (via UI real + algumas
+chamadas diretas à API REST do próprio app, autenticado no navegador - sem tocar em nenhum dado
+do usuário real) pra reproduzir os dois bugs ao vivo.
+
+- [x] **Onda Trovejante**: reproduzido do zero (personagem Mago nível 1 com a magia preparada,
+  token próprio + token de goblin no grid) - clicar em "Conjurar" **não conjura mais sozinho**:
+  entra em modo de mira (cursor nativo some, ícone flutuante aparece), a prévia da área (um
+  quadrado verde no grid, do tamanho certo do cubo de 4,5m) já aparece centrada no próprio
+  personagem sem precisar de nenhum hover, e um clique em qualquer lugar do mapa conjura de
+  verdade (confirmado via rede: `POST /api/characters/.../cast` só dispara nesse clique, nunca no
+  clique do botão `"Conjurar"`) - o efeito, os alvos atingidos (o próprio + o goblin adjacente) e o
+  dano saíram certos no chat. Ou seja, esse bug **não reproduziu** com o código atual - a suspeita
+  mais forte é que o relato do usuário foi contra uma versão desatualizada (servidor de
+  desenvolvimento sem pegar o HMR mais recente, ou teste antes da Fase 3.11 realmente estar no ar)
+- [x] **Alinhamento do clique no ataque - causa raiz encontrada e corrigida de verdade dessa vez**:
+  ao investigar o `<Stage x={stageX} y={stageY}>` que eu tinha adicionado na Fase 3.11 pra
+  centralizar o mapa, descobri (inspecionando o Konva por dentro, via `stage.getIntersection()`
+  contra `shape.intersects()` no mesmo ponto) que passar `x`/`y` direto nas props do `Stage`
+  deixa o canvas de detecção de clique (hit canvas) do Konva fora de sincronia com o canvas visível
+  - a forma confirma "esse ponto está dentro de mim" mas o `Stage` não encontra ela ali. Corrigido
+  substituindo o deslocamento de centralização por um `<div>` HTML normal ao redor do `Stage`
+  (`position:absolute; left/top` calculados), com o próprio `Stage` sempre nascendo em `x=0,y=0` e
+  só usando `scaleX`/`scaleY` - assim a centralização vira posicionamento comum de DOM (que o
+  navegador sempre acerta) em vez de mexer no sistema de coordenadas interno do Konva
+- [x] Também corrigido, nessa mesma investigação: o cursor flutuante de mira (`.session-target-
+  cursor`) tinha `transform: translate(14px, 14px)`, ou seja, o ícone visível (espada/estrela)
+  ficava desenhado 14px pra baixo/direita da posição real do mouse (nativo escondido via
+  `cursor:none`) - o jogador mira pelo que VÊ (o ícone), mas quem decide o que está "sob o mouse"
+  é a posição real, 14px mais acima/esquerda. Trocado pra `translate(-17px,-17px)` (metade do
+  tamanho do ícone de 34px), centralizando o ícone exatamente em cima do ponto real - isso pode ter
+  contribuído tanto quanto (ou mais que) o bug do `Stage x/y` pro sintoma relatado ("preciso
+  clicar em outro lugar que não o inimigo")
+- [x] Testado ao vivo (não só código): usando clique/hover reais via automação do navegador (não
+  eventos JS sintéticos), consegui confirmar 100% o fluxo completo da Onda Trovejante (clique no
+  botão → mira → prévia → clique no mapa → conjuração/dano corretos) e o alinhamento entre
+  render e Stage após a correção. **Uma limitação nova, mais específica, ficou clara nessa
+  investigação**: hover sobre um token específico (`onMouseEnter`/`onMouseLeave` do Konva, usado
+  pra alvo único tipo ataque corpo-a-corpo) não dispara de forma confiável nesta ferramenta de
+  automação de navegador, mesmo com clique/hover "de verdade" (via CDP, não só JS) - o hit canvas
+  do Konva por trás de cada forma simplesmente não é redesenhado a tempo do teste, algo que forcei
+  manualmente via `layer.drawHit()` só pra depuração. Isso é consistente com a limitação já
+  registrada nas Fases 3/3.10 (Konva não responde bem a interação simulada aqui), agora com mais
+  detalhe técnico: é especificamente a sincronização do hit canvas por forma que falha, não o
+  `Stage` como um todo (o clique de confirmação em modo "self", que não depende de hover em cima
+  de um token específico, funcionou perfeitamente). Ou seja, **o alinhamento hover-em-cima-do-
+  inimigo continua sem confirmação 100% ao vivo**, mas as duas causas mais prováveis e concretas
+  (Stage x/y dessincronizando o hit canvas, cursor visual desalinhado do mouse real) foram
+  encontradas com evidência técnica direta e corrigidas - vale confirmar numa sessão de verdade.
+- [x] Conta, campanha, personagem e imagens de teste usados nessa investigação ficaram isolados
+  (conta `debug-tester@example.com`, sem relação com nenhuma campanha real do usuário) - não
+  precisam de limpeza, mas também não foram removidos.
+
+### Fase 3.13 — Causa raiz de verdade: hover/clique por-forma do Konva trocado por cálculo manual (2026-08-09) - concluída
+
+O usuário testou a Fase 3.12 de novo: Onda Trovejante (mira "self", sem precisar de hover)
+continuou funcionando, mas **as outras magias de área** (mira "hover", ex: Bola de Fogo) ainda não
+mostravam a prévia, e o ataque continuava com a posição de clique errada. Isso é uma pista muito
+forte: a única diferença entre "self" e "hover" é que "hover" depende de saber qual token está
+embaixo do mouse - e é exatamente esse mecanismo (junto com o clique em cima de um token
+específico, usado pelo ataque) que dependia do sistema de hit-test **por forma** do próprio Konva
+(`onMouseEnter`/`onMouseLeave`/`onClick` em cada `<Circle>`).
+
+Investigando por dentro do Konva (`layer.getHitCanvas()`, pixel a pixel), descobri que esse hit
+canvas - o canvas interno e separado que o Konva usa só pra decidir "qual forma está embaixo do
+mouse", diferente do canvas que é realmente desenhado na tela - simplesmente não é redesenhado de
+forma confiável depois da primeira renderização nesta aplicação (confirmado: o pixel no centro
+exato de um token, no hit canvas, aparecia totalmente transparente até eu forçar
+`layer.drawHit()` manualmente). Isso explica os dois sintomas de uma vez: sem hover funcionando,
+nem a prévia de área "hover" aparece, nem o alvo do ataque é encontrado onde o token realmente
+está.
+
+- [x] `SessionMap.tsx`: substituí todo o hover/clique por-forma do Konva por um cálculo manual de
+  distância. A posição de cada token já é guardada em `positions` (espaço natural da imagem, o
+  mesmo que os `<Circle>` usam pra desenhar); agora o `onMouseMove` do `<Stage>` (que sempre
+  funcionou de forma confiável, diferente do hit-test por forma) converte a posição do ponteiro pra
+  esse mesmo espaço (`pointer.x / scale`, `pointer.y / scale`) e acha o token mais próximo dentro
+  de um raio de clique (`cellSize * 0.5`) via `findTokenNear()`. O clique de confirmação também
+  virou só um handler no `<Stage>` (`handleStageClick`), unificando o modo "self" (qualquer clique
+  confirma) e o modo "hover"/ataque (confirma em cima do `hoveredTokenId` calculado). Os
+  `<Circle>` de cada token perderam `onMouseEnter`/`onMouseLeave`/`onClick`/`onTap` (só sobrou
+  `draggable`/`onDragStart`/`onDragMove`/`onDragEnd`, que nunca dependeram do hit-test problemático
+  - por isso arrastar token sempre funcionou normalmente)
+- [x] Testado ao vivo, de ponta a ponta, os 3 fluxos (personagem, campanha e mapa de teste
+  descartáveis, apagados no fim): magia de área "hover" (Bola de Fogo) agora mostra a prévia
+  corretamente centrada no token sob o mouse assim que ele entra no alcance, destaca em verde quem
+  seria atingido, e conjura certo ao clicar (confirmado no chat: alvos e dano corretos); ataque
+  corpo-a-corpo (Adaga) agora encontra o inimigo exatamente onde ele está sem precisar de nenhum
+  ajuste de posição (confirmado: `d20` rolado e dano aplicado no goblin certo); magia de área
+  "self" (Onda Trovejante) continua funcionando como antes. `tsc --noEmit`/`eslint` limpos.
+
+### Fase 3.14 — Raio de clique generoso pra grid denso (revertida) + esclarecimento de magia cone (2026-08-09)
+
+Com prints reais do usuário deu pra achar uma causa plausível do "preciso clicar longe do
+inimigo": o mapa dele tem um grid com muitas colunas (célula pequena), então metade de uma célula
+em espaço natural da imagem vira só uns poucos pixels na tela depois de escalado. Testei
+aumentando o raio mínimo de clique (`Math.max(cellSize * 0.5, 22 / scale)`) e confirmei ao vivo
+que isso tornava o hover mais tolerante num mapa de teste com grid denso - **mas o usuário
+reportou que essa mudança piorou o problema na sessão real dele**, então foi revertida
+(`findTokenNear()` voltou a usar só `cellSize * 0.5`). Ou seja, o raio de clique não era (ou não
+era só) a causa raiz.
+
+- [ ] **Pendente**: o ataque corpo-a-corpo ainda erra a posição do inimigo pro usuário ("preciso
+  colocar o mouse numa posição diferente da que o inimigo está") mesmo depois de: (a) trocar o
+  hover/clique por-forma do Konva por cálculo manual de distância (Fase 3.13, testado e confirmado
+  funcionando nos meus próprios testes), e (b) tentar (e reverter, Fase 3.14) um raio de clique
+  maior. A causa raiz de verdade ainda não foi encontrada - as duas tentativas anteriores
+  melhoraram cenários que eu conseguia reproduzir, mas não bateram com o que acontece de verdade
+  na sessão do usuário. Retomar isso depois, com mais dados/prints do ambiente real dele
+- [x] Esclarecido com o usuário: "Mãos Flamejantes" não era bug - era uma magia de área em formato
+  de **cone**, que até esta fase não entrava no escopo da mira no mapa (precisa de uma direção, não
+  só um ponto). Virou o ponto de partida da Fase 3.15 (mira direcional pra cone/linha)
+
+### Fase 3.15 — Mira direcional no mapa pra magia de cone/linha (2026-08-09) - concluída
+
+Cone/linha nunca tinham entrado no escopo da mira no mapa (precisam de uma direção, não só um
+ponto) - essa fase implementa isso pras magias com `rangeType: "pessoal"` (origem sempre no
+próprio conjurador, cobre `CONE DE FRIO`, `CONJURAR RAJADA`, `LEQUE CROMÁTICO`, `MÃOS
+FLAMEJANTES`, `MEDO`, `RAJADA PRISMÁTICA`, `LUFADA DE VENTO`, `RAIO SOLAR`, `RELÂMPAGO` - 9 das 11
+magias de cone/linha do catálogo).
+
+- [x] `src/lib/gridDistance.ts`: `isPointInCone()` e `isPointInLine()` - geometria compartilhada
+  entre cliente (prévia) e servidor (validação), usando a mesma convenção de ângulo
+  (`Math.atan2(dy, dx)`, 0°=direita, 90°=baixo). Cone usa meio-ângulo de 26,565° (mesma convenção
+  do Foundry VTT pra grid quadriculado: largura na ponta = comprimento, forma um triângulo
+  isósceles). Linha projeta o alvo no eixo da direção (`along`) e mede a distância perpendicular
+  (`perp`), afeta quem estiver dentro do comprimento e da metade da largura
+- [x] `SessionCharacterActions.tsx`: `isMapTargetableSpell()` agora também reconhece cone/linha
+  com `rangeType: "pessoal"` como mirável no mapa
+- [x] `SessionMap.tsx`: novo `areaOriginMode: "directional"` - a cada movimento do mouse calcula o
+  ângulo de mira a partir da posição do próprio personagem, desenha a prévia (`Wedge` do Konva pro
+  cone, `Line` grossa pra linha) e calcula quem seria atingido com `isPointInCone`/`isPointInLine`.
+  Clique em qualquer lugar confirma (igual ao modo "self", não precisa acertar um token)
+- [x] `SessionTargetingContext.tsx`: novo `confirmDirectionalCast(aimAngleDeg)`, que manda
+  `aimAngleDeg` em vez de `targetTokenIds` pro servidor
+- [x] `POST /api/characters/[id]/cast`: novo branch pra área cone/linha com `rangeType:
+  "pessoal"` - recalcula quem é atingido a partir do próprio token do conjurador e do ângulo
+  recebido, nunca confiando na lista que o cliente mandaria (aliás nem manda mais nada, só o
+  ângulo)
+- [x] **Fora do escopo por enquanto**: cone/linha com `rangeType` "distancia"/"visão"
+  (`BARREIRA DE LÂMINAS`, `TSUNAMI`) ainda não têm como escolher a origem no mapa (precisariam de
+  dois cliques - um pra origem, outro pra direção) - continuam pelo fluxo antigo de conjuração
+  direta
+- [x] Testado ao vivo, de ponta a ponta: Mãos Flamejantes (cone) e Relâmpago (linha) - prévia
+  aparece corretamente centrada/alinhada no personagem, aponta na direção do mouse, destaca quem
+  seria atingido, e o clique conjura com os alvos e dano certos no chat
+
+### Fase 3.16 — Corrigir outline amarelo persistente no select (2026-08-09) - concluída
+
+O usuário mandou print mostrando o contorno ainda "amarelo" num `<select>` focado, mesmo depois da
+Fase 3.11 ter unificado o outline com o dos outros campos. Causa: o CSS do select tinha um
+`border-color: var(--accent-strong)` a mais no estado `:focus`, que o `.input:focus` normal não
+tem - no tema escuro, `--accent-strong` é `#d4af5a` (dourado/amarelo), diferente do `--accent`
+usado no outline (`#d9704f`, laranja). Removido esse `border-color` extra - `select.input:focus`
+agora usa exatamente a mesma regra que `.input:focus` (só o outline, sem mexer na borda).
+
+### Fase 3.17 — Notas de campanha visíveis pros jogadores (2026-08-09) - concluída
+
+Primeiro item da Fase 5 (Ferramentas de mestre) - checado o que já existia antes de começar:
+rastreador de iniciativa já estava pronto desde a Fase 3.5 (checklist da Fase 5 estava
+desatualizado nesse item). Notas de campanha existiam só como "História da campanha", um campo
+`story` visível apenas pro mestre (nunca exibido pros jogadores em lugar nenhum).
+
+- [x] `prisma/schema.prisma`: novo campo `Campaign.playerNotes` (`String?`), **separado** de
+  `story` de propósito - `story` continua sendo anotação 100% privada do mestre (a ideia original,
+  "anotações privadas do mestre" no escopo do projeto), então não tem risco de o mestre vazar
+  segredo sem querer ao usar o campo novo. Aplicado com `prisma db push` (a contaminação da shadow
+  database em `template1`, já documentada nesta seção, impediu `migrate dev` de novo)
+- [x] `PATCH /api/campaigns/[id]`: aceita `playerNotes` no corpo, mesma validação/permissão (só o
+  mestre) que os outros campos
+- [x] `CampaignMasterPanel.tsx`: novo campo "Notas para os jogadores" na Área do Mestre, autosave
+  com o mesmo padrão (debounce) do campo de história privada
+- [x] `campaigns/[id]/page.tsx`: novo card "Notas da campanha" visível pra **todo mundo** da
+  campanha (mestre e jogadores), só aparece quando o campo não está vazio
+- [x] Testado ao vivo: preenchido via UI, `PATCH` retornando os dados certos, card aparecendo
+  corretamente na página depois de recarregar. Achado e corrigido de passagem: o servidor de
+  desenvolvimento local estava com o Prisma Client desatualizado (rodava havia um tempo, antes de
+  eu rodar `prisma generate` pro campo novo) - dava 500 sem corpo de resposta até eu reiniciar o
+  processo. `tsc --noEmit`/`eslint` limpos
+
+### Fase 3.18 — Biblioteca de criaturas reutilizáveis (2026-08-09) - concluída
+
+Último item pendente da Fase 5 antes do fog of war: NPC/monstro no mapa até aqui era só um
+marcador visual (`label` + `color`, sem PV/CA/ataque nenhum) - cada inimigo tinha que ser recriado
+do zero toda sessão, sem forma de guardar um "modelo" de goblin/lobo/etc pra reusar.
+
+- [x] `prisma/schema.prisma`: novo model `Monster` (biblioteca por campanha - nome, CA, PV máximo,
+  deslocamento opcional, lista de ataques em JSON, notas, cor). `Token` ganhou `monsterId`
+  (`onDelete: SetNull` - apagar o modelo não some com tokens já colocados) e `hpCurrent` (vida
+  *daquele* token especificamente, pra dois goblins do mesmo modelo levarem dano de forma
+  independente). Aplicado via `db push` (mesma contaminação de shadow database já documentada)
+- [x] `POST/GET /api/campaigns/[id]/monsters` e `PATCH/DELETE /api/monsters/[id]` - CRUD da
+  biblioteca, só o mestre
+- [x] `POST /api/tokens` aceita `monsterId` (em vez de `characterId`/`label`) - cria o token com
+  `hpCurrent = monster.hpMax` e nome/cor padrão vindos do modelo (`label` continua podendo
+  sobrescrever, pra apelidos tipo "Goblin Batedor")
+- [x] `POST /api/tokens/[id]/attack` - rola um dos ataques cadastrados da criatura (d20 + acerto,
+  dano com o dado configurado) e loga no chat, mesmo padrão de ataque de personagem. Não aplica
+  dano automaticamente em nada (mesma filosofia já usada pra personagem - só rola e loga, o ajuste
+  de vida continua manual)
+- [x] `PATCH /api/tokens/[id]` ganhou `hpCurrent` opcional (só o mestre pode mexer)
+- [x] `MonsterLibraryPanel.tsx` (novo, na página da campanha, só mestre) - CRUD completo com lista
+  de ataques dinâmica (adicionar/remover linhas)
+- [x] `SessionMapControls.tsx` - nova seção "Adicionar da biblioteca" (dropdown + botão, ao lado do
+  "Adicionar NPC/inimigo" antigo que continua existindo pra inimigo descartável sem ficha); lista
+  "Tokens no mapa" mostra CA/PV pra token de criatura, com campo de vida editável (rascunho local,
+  só manda pro servidor ao sair do campo - evitar recarregar a página a cada dígito digitado) e
+  dropdown+botão pra rolar qualquer ataque cadastrado
+- [x] Testado ao vivo, de ponta a ponta: criei um "Goblin" (CA 15, PV 7, ataque "Cimitarra" +4
+  1d6+2 cortante) na biblioteca, adicionei ao mapa pelo painel de Cena, confirmei CA/PV aparecendo
+  certo, rolei o ataque (log correto no chat) e ajustei a vida manualmente (PV 7/7 → 3/7,
+  persistiu depois de recarregar). `tsc --noEmit`/`eslint` limpos
+- [x] Achado e corrigido de passagem: o servidor de desenvolvimento (mesmo processo compartilhado
+  usado pra testar) ficou com o Prisma Client desatualizado por um tempo entre o `db push` e o
+  `prisma generate` - deu erro real na campanha de verdade do usuário nesse intervalo. Resolvido
+  rodando `prisma generate` de novo; vale sempre lembrar de rodar os dois passos juntos (e
+  reiniciar o `next dev`, já que o processo não recarrega o client gerado sozinho) depois de
+  qualquer mudança de schema
+
+### Fase 3.19 — Catálogo completo do Manual dos Monstros + XP de batalha (2026-08-09) - concluída
+
+A biblioteca da Fase 3.18 só guardava criatura homebrew (cadastrada uma a uma, à mão). Pedido:
+poder invocar qualquer criatura do Manual dos Monstros real (PDF), com o máximo de informação
+extraída e normalizada, cálculo de XP de batalha, e suporte a várias instâncias independentes da
+mesma criatura (ex: 5 goblins simultâneos, cada um com vida própria).
+
+- [x] Extração do PDF (`pdftotext -enc UTF-8`, o `-enc UTF-8` é essencial pra não corromper
+  acento) + parser dedicado orientado a regex (`scratchpad/parse-monsters.ts`,
+  `generate-catalog.ts`) - deliberadamente mecânico, nunca transcrito de memória, pra não arriscar
+  alucinar estatística. Cobriu as irregularidades reais do texto extraído (score de atributo às
+  vezes deslocado de posição pelo layout de coluna do PDF, parênteses de modificador corrompidos,
+  variação "de dano de X" vs "de dano X" no português) - modificador de atributo nunca é
+  confiado do texto extraído, sempre recalculado pela fórmula padrão a partir do score bruto
+- [x] `src/data/dnd5e/monsters.ts` (novo, ~1.1MB/27k linhas, gerado, não editado à mão) - catálogo
+  estático com as 416 criaturas do livro principal + apêndices. Ataques com jogada de acerto
+  ficam estruturados (`MonsterAttackDef[]`, padrão fixo do livro, confiável); traços/ações
+  sem jogada de acerto ficam como texto corrido (negrito do PDF original se perde na extração de
+  texto puro, não dá pra separar em entradas nomeadas com segurança). ~1-2% das criaturas têm
+  lacuna conhecida (CR/XP ou ataque não recuperado do texto) - fica `null` em vez de valor
+  inventado. Consumido só no servidor (rotas de API), nunca importado em componente cliente
+- [x] `prisma/schema.prisma`: `Monster` ganhou `catalogKey` (referência a `MonsterDefinition.key`,
+  null pra homebrew puro) e `xp` (XP que a criatura vale sozinha, preenchido do catálogo ao
+  clonar). Aplicado via `db push` + `prisma generate`
+- [x] `GET /api/campaigns/[id]/monster-catalog?q=` - busca por nome no catálogo estático, só
+  mestre, resultado leve (até 40, com CA/PV/CD/XP) pra alimentar a busca ao vivo
+- [x] `POST /api/campaigns/[id]/monster-catalog/spawn` - dado `catalogKey` + quantidade, reaproveita
+  o `Monster` já clonado nessa campanha (se o mestre já pegou essa criatura antes) ou clona um novo
+  a partir do catálogo, depois cria N `Token`s independentes (cada um com `hpCurrent = monster.hpMax`
+  próprio) - isso já resolve "5 goblins simultâneos e independentes" sozinho, sem duplicar o
+  modelo: o design da Fase 3.18 (vida por token, não por modelo) já dava conta disso
+- [x] `SessionMapControls.tsx` - nova seção "Adicionar do Manual dos Monstros" com busca ao vivo
+  (debounce de 300ms) + campo de quantidade, ao lado do dropdown antigo de biblioteca homebrew
+- [x] `POST /api/campaigns/[id]/xp/award` - calcula XP da batalha a partir do que está no mapa de
+  batalha ativo agora (tokens de criatura vs. tokens de personagem): soma o XP base das criaturas,
+  aplica o multiplicador de encontro da DMG (regra padrão, não vem do livro - tabela ajustada por
+  tamanho de grupo, hardcoded) e distribui em partes iguais, incrementando
+  `Character.experiencePoints` de cada personagem no mapa. Loga o resultado no chat (mesmo padrão
+  de evento de sistema já usado em ataque/magia)
+- [x] `MonsterLibraryPanel.tsx` ganhou campo de XP opcional (criatura homebrew também pode valer
+  XP, não só a do catálogo)
+- [x] Testado ao vivo, de ponta a ponta, na Debug Campaign: busca "goblin" no catálogo retornou
+  Chefe Goblin/Goblin/Hobgoblin/Hobgoblin Capitão/Hobgoblin Senhor da Guerra com CA/PV/CD/XP reais
+  batendo com o livro; adicionei 3 Goblins de uma vez (quantidade=3) e confirmei que cada um tem PV
+  7/7 independente (baixei um pra 4/7, os outros dois continuaram em 7/7); removi o token de vida
+  reduzida e adicionei outro - voltou fresco em 7/7 (nenhum estado sobrevive à remoção do token,
+  como pedido); "Distribuir XP da batalha" com 4 criaturas (150 XP base) + 1 personagem no mapa deu
+  multiplicador ×2.5 → 375 XP, confirmado persistido em `Character.experiencePoints` no banco.
+  `tsc --noEmit`/`eslint` limpos
+- [x] Achado de passagem: o processo de dev server compartilhado (usado pra testar sessões
+  anteriores) ainda tinha o Prisma Client de antes do `catalogKey`/`xp` em cache - reiniciado antes
+  do teste ao vivo pra não repetir o mesmo incidente já documentado na Fase 3.18
+
+### Fase 3.20 — Sete ajustes de teste real 2: contorno amarelo, XP manual, magia (nível/dano), tamanho de token, iniciativa e encerramento de batalha (2026-08-09) - concluída
+
+Segunda rodada de ajustes vindos de teste real da sessão (depois da Fase 3.19).
+
+- [x] **Contorno amarelo do select persistente (de novo)**: a Fase 3.16 tinha corrigido o `:focus`,
+  mas `select.input:open` (Chromium com `appearance: base-select`) ainda setava
+  `border-color: var(--accent-strong)` - dourado/amarelo nos dois temas. Removido; sobrou só a
+  troca do ícone do chevron ao abrir
+- [x] **Mandar XP manualmente pros jogadores**: nova aba "Item"/"XP" em `SessionGiftControls.tsx` -
+  checkbox + campo de quantidade por personagem, `POST /api/campaigns/[id]/xp/gift` (novo) aplica
+  em lote e loga um resumo no chat. Complementa o `.../xp/award` (cálculo automático a partir do
+  que está no mapa) sem substituir - o mestre pode ajustar na mão quando quiser
+- [x] **Seletor de nível de espaço de magia**: trocado o botão "espaço N1" (que quebrava linha,
+  feio) por só "N1"/"N3" compacto; abaixo de cada magia com upcast aparece o texto de "Em Níveis
+  Superiores" já extraído do livro (`SpellDefinition.higherLevels`), mostrando exatamente o ganho
+  por nível (ex: "+1d8 de dano por nível acima do 1°")
+- [x] **Dano das magias de ataque no painel de conjurar**: `extractSpellDamage()` (novo, em
+  `SessionCharacterActions.tsx`) extrai um resumo curto (ex: "8d6 fogo", "2d8 fogo + 2d8 frio") da
+  descrição já extraída do livro via regex ("NdM de dano [de] tipo", mesmo padrão usado no parser
+  dos monstros) - puramente informativo, nunca usado pra rolar nada. Testado contra as 361 magias
+  do catálogo antes de integrar (107 com dano reconhecido; o resto não tem dano direto mesmo -
+  buff/utilidade)
+- [x] **Tamanho do token de monstro condizente com o tamanho real**: `Monster.size` novo campo
+  (Miúdo/Pequeno/Médio/Grande/Enorme/Imenso - termos do próprio Manual dos Monstros), preenchido
+  automaticamente ao invocar do catálogo, editável em criatura homebrew.
+  `gridSpanForMonsterSize()` (`src/lib/dnd.ts`) mapeia pro padrão do livro: até Médio = 1 célula,
+  Grande = 2×2, Enorme = 3×3, Imenso = 4×4. `SessionMap.tsx` desenha, arrasta e detecta clique no
+  token proporcionalmente a esse tamanho (`gridX`/`gridY` viram o canto superior-esquerdo do
+  quadrado NxN, centro/raio/fonte da label escalam com o span). Testado ao vivo: Ogro (Grande)
+  renderizou com raio exatamente 2× o de um token comum (confirmado via `window.Konva.stages`)
+- [x] **Iniciativa interativa**: "Iniciar batalha" (renomeado de "Rolar iniciativa") agora só rola
+  automático pra criatura/NPC; token de personagem entra pendente (`initiative: null`) até o
+  próprio jogador rolar - novo botão "Rolar iniciativa" em `SessionCharacterActions.tsx` (só
+  aparece quando pendente), `POST /api/characters/[id]/roll-initiative` (novo) rola d20+DES,
+  reordena a lista e preserva de quem é o turno atual por `tokenId` (não por índice, que mudaria
+  com o reordenamento). `SessionTurnTracker` mostra "?" pra quem ainda não rolou
+- [x] **Encerrar batalha distribui XP e limpa os monstros automaticamente**: lógica de
+  `.../xp/award` extraída pra `src/lib/battleXp.ts` (reutilizável) - a action "end" de
+  `.../combat` agora chama essa lib (silenciosa se não houver criatura/personagem no mapa, encerrar
+  nunca deve falhar por isso), depois deleta todos os `Token` com `monsterId` preenchido do mapa
+  ativo (token de personagem e de NPC livre continuam)
+- [x] Testado ao vivo, de ponta a ponta, na Debug Campaign: "Iniciar batalha" com 6 tokens rolou
+  iniciativa certa pras 5 criaturas/NPC e deixou "Maga Debug" pendente; rolei a iniciativa dela
+  (d20 [6] +2 = 8) e ela entrou na posição certa da ordem sem bagunçar o turno em andamento
+  (`currentIndex` continuou apontando pro mesmo token); "Encerrar batalha" com 5 criaturas (600 XP
+  base) e 1 personagem no mapa deu multiplicador ×2.5 = 1500 XP, distribuído e logado no chat, e
+  removeu as 5 criaturas do mapa mantendo personagem + NPC livre. `tsc --noEmit`/`eslint` limpos
 
 ### Fase 4 — Ficha inteligente (priorizada — feita antes das Fases 2 e 3)
 
@@ -857,10 +1416,25 @@ a tela de sessão com ícones e ajuste manual de PV. Próximo passo: Fase 2 (tem
 sessão hoje ainda é só um placeholder estático, e a Fase 3 vai consumir o trabalho de dados da 4.15.
 
 ### Fase 5 — Ferramentas de mestre
-- [ ] Notas de campanha (história, acontecimentos) com visibilidade mestre/jogador
-- [ ] Rastreador de iniciativa
-- [ ] Biblioteca de NPCs/monstros reutilizáveis
-- [ ] Fog of war básico (esconder/revelar áreas do mapa)
+- [x] Notas de campanha (história, acontecimentos) com visibilidade mestre/jogador - feito na Fase
+  3.17: `Campaign.playerNotes` (campo separado de `story`, que continua 100% privado do mestre) -
+  o mestre edita em "Notas para os jogadores" na Área do Mestre (autosave, mesmo padrão da
+  história privada), aparece pra todo mundo na campanha (mestre e jogadores) num card "Notas da
+  campanha" na página principal da campanha, só quando não está vazio
+- [x] Rastreador de iniciativa - já feito na Fase 3.5, junto com modos de sessão/combate
+  (`SessionTurnTracker.tsx`, `Campaign.combatState`)
+- [x] Biblioteca de NPCs/monstros reutilizáveis - feito na Fase 3.18: model `Monster` por
+  campanha (CA/PV/ataques/notas), CRUD em `MonsterLibraryPanel.tsx`, instanciável no mapa quantas
+  vezes precisar com vida própria por token, ataques roláveis do painel de Cena
+- [x] Catálogo completo do Manual dos Monstros (416 criaturas reais, extraídas do PDF) + cálculo
+  de XP de batalha - feito na Fase 3.19: busca ao vivo no catálogo, instanciação com quantidade
+  (várias instâncias independentes de uma vez), XP calculado pela regra de multiplicador de
+  encontro da DMG e distribuído automaticamente pros personagens no mapa
+- [x] Iniciativa interativa (cada jogador rola a própria) e encerramento de batalha automático (XP
+  + limpeza de criaturas) - feito na Fase 3.20
+
+**Fase 5 completa** (2026-08-09) - fog of war ficou fora de escopo por decisão do usuário, não é
+mais um item pendente.
 
 ### Fase 6 — Polimento (depois de tudo acima funcionar de ponta a ponta)
 - [ ] Iluminação dinâmica
@@ -908,6 +1482,42 @@ então a shadow database nascia contaminada de novo com o mesmo erro) - contorne
    já está com o schema certo pelo passo 1) - se aparecer que uma migration *anterior* também ficou "não
    aplicada" (o reset pode ter limpado a tabela `_prisma_migrations` inteira), resolva ela também antes
 
+## 6.1 Deploy em produção (Vercel + socket local via túnel)
+
+Arquitetura: Next.js + banco na Vercel (usando um Postgres hospedado, ex: Neon); o servidor de
+Socket.IO **não vai pra nenhuma nuvem** - roda no PC do usuário durante as sessões
+(`socket-server.ts`), exposto via túnel anônimo do Cloudflare. Motivo completo em "Fase 3.6" acima.
+
+**Configuração inicial (só uma vez):**
+1. Criar um Postgres hospedado (Neon, Supabase ou Railway) e pegar a `DATABASE_URL` de produção.
+2. Instalar o `cloudflared` (https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) -
+   não precisa de conta Cloudflare pro túnel anônimo (`cloudflared tunnel --url`).
+3. Instalar e logar no Vercel CLI: `npm i -g vercel`, `vercel login`, e dentro da pasta do projeto
+   `vercel link` (associa essa pasta ao projeto já criado no painel).
+4. Criar o bucket no Cloudflare R2 + um API Token com permissão "Object Read & Write" restrita a
+   esse bucket (nunca "Admin"), e ativar o subdomínio público `r2.dev` (ou um domínio customizado).
+   Cadastrar na Vercel (Project Settings → Environment Variables, ambiente Production):
+   `DATABASE_URL`, `AUTH_SECRET` (gera um valor aleatório, ex: `openssl rand -hex 32`),
+   `INTERNAL_API_SECRET` (outro valor aleatório, só esse app usa), `R2_ACCOUNT_ID`,
+   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL_BASE`.
+5. Rodar `npx prisma migrate deploy` apontando `DATABASE_URL` pro banco de produção (aplica todas as
+   migrations já commitadas, sem gerar nenhuma nova).
+6. No `.env` local, adicionar as variáveis do R2 e do `socket-server.ts` - ver `.env.example` (R2:
+   credenciais do bucket com permissão "Object Read & Write"; socket: mesmo `AUTH_SECRET`/
+   `INTERNAL_API_SECRET` da Vercel, mais `APP_ORIGIN` = URL de produção da Vercel).
+
+**Toda vez que for jogar:**
+1. `npm run socket` (sobe o servidor de socket local na porta 4000).
+2. Em outro terminal: `cloudflared tunnel --url http://localhost:4000` - copia a URL que aparece
+   (tipo `https://palavras-aleatorias.trycloudflare.com`).
+3. `.\scripts\update-socket-url.ps1 -Url "<url copiada>"` - atualiza `NEXT_PUBLIC_SOCKET_URL` e
+   `SOCKET_SERVER_URL` na Vercel e já dispara o redeploy (obrigatório: variável `NEXT_PUBLIC_*` fica
+   fixada no build, então uma URL de túnel nova só passa a valer depois de rebuildar).
+4. Esperar o deploy terminar (~1-2 min, dá pra acompanhar em `vercel` ou no painel) antes de chamar a
+   galera - só depois disso o chat/presença/tokens ao vivo funcionam com a URL nova.
+5. No fim da sessão, pode derrubar o `cloudflared` e o `npm run socket` - não precisa deixar ligado
+   fora do horário de jogo.
+
 ## 7. Próximos passos imediatos
 
 1. ~~Confirmar a stack e criar o repositório~~ - feito.
@@ -925,10 +1535,37 @@ então a shadow database nascia contaminada de novo com o mesmo erro) - contorne
    arraste ao vivo com duas abas (ver nota no fim da seção Fase 3).
 8. ~~Fase 3.5: modos de sessão (batalha/narrativa), iniciativa/turnos e itens com imagem no
    inventário~~ - feito, testado com duas abas inclusive pro broadcast ao vivo.
-9. Consumir a base de alcance/área/alvo de armas e magias (Fase 4.15) no grid - hoje o mapa mostra
-   posição dos tokens e destaca quem joga agora, mas ataque/magia ainda não sabem quem está a que
-   distância de quem nele. Ou seguir pra Fase 5 (ferramentas de mestre: notas, NPCs reutilizáveis, fog
-   of war).
+9. ~~Fase 3.6: separar o servidor de socket do Next.js pra funcionar em produção (Vercel + túnel
+   local)~~ - código e script prontos, testado em dev; falta só você rodar a configuração inicial
+   (banco hospedado, Vercel CLI, variáveis) e a primeira rotina de sessão de verdade - passo a passo
+   na seção 6.1.
+10. ~~Fase 3.7: Cloudflare R2 pra upload de imagem em produção~~ - código pronto, testado o fallback
+    de dev (disco); falta você criar o bucket/credenciais de verdade (passo 4 da seção 6.1) pra
+    testar o caminho de produção.
+11. ~~Fase 3.8: consumir a base de alcance/área/alvo de armas e magias (Fase 4.15) no grid~~ - feito
+    e testado de ponta a ponta (seletor de alvo, desvantagem em alcance longo, rejeição de alvo fora
+    de alcance validada tanto na UI quanto direto na API).
+12. ~~Fase 3.9: arremesso, magia de área (esfera/cubo/cilindro) e magia de múltiplos alvos~~ - feito
+    e testado de ponta a ponta, incluindo pela UI de verdade (não só direto na API).
+13. ~~Fase 3.10: mirar ataque/magia direto no mapa (cursor customizado, contorno verde/vermelho,
+    prévia de área de efeito)~~ - feito; `tsc`/`eslint` limpos e a ativação/cancelamento da mira
+    testados de verdade, mas o hover/clique em cima de um token do Konva não pôde ser testado com
+    interação de mouse real nesta rodada (mesma limitação da ferramenta já registrada pro arraste de
+    token na Fase 3) - vale um teste manual antes de confiar 100% no feedback visual.
+14. ~~Fase 3.11-3.19: mira direcional de cone/linha, ajustes de sessão real (chat, select, área
+    pessoal, alinhamento do mapa), biblioteca de criaturas e catálogo completo do Manual dos
+    Monstros com cálculo de XP de batalha~~ - feito, ver seções `### Fase 3.11` a `### Fase 3.19`
+    acima pro detalhe de cada rodada.
+15. ~~Fase 5 completa: notas de campanha, rastreador de iniciativa, biblioteca de NPCs/monstros
+    reutilizáveis, catálogo do Manual dos Monstros + XP de batalha, iniciativa interativa e
+    encerramento de batalha automático (Fase 3.20)~~ - feito. **Fog of war ficou fora de escopo**,
+    por decisão do usuário (não é mais um item pendente do roadmap original da seção 2.2)
+16. Pendente, sem rodada dedicada ainda: o bug de clique/hover do ataque corpo-a-corpo relatado em
+    sessão real (Fase 3.14) - causa raiz ainda não encontrada, precisa de mais dados do ambiente
+    real do usuário pra investigar de novo
+17. Daqui pra frente, a partir daqui é Fase 6 (polimento, sem prioridade definida ainda):
+    iluminação dinâmica, áudio ambiente, macros customizados, compêndio de itens/magias/monstros,
+    responsivo pra tablet - ver checklist na seção "Fase 6" acima.
 
 ---
-*Última atualização: 2026-08-08.*
+*Última atualização: 2026-08-09.*

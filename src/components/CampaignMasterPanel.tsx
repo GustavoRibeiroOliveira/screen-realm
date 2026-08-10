@@ -17,15 +17,19 @@ const STORY_AUTOSAVE_DELAY_MS = 900;
 export function CampaignMasterPanel({
   campaignId,
   initialStory,
+  initialPlayerNotes,
   images,
 }: {
   campaignId: string;
   initialStory: string | null;
+  initialPlayerNotes: string | null;
   images: CampaignImageData[];
 }) {
   const router = useRouter();
   const [story, setStory] = useState(initialStory ?? "");
   const [dirty, setDirty] = useState(false);
+  const [playerNotes, setPlayerNotes] = useState(initialPlayerNotes ?? "");
+  const [playerNotesDirty, setPlayerNotesDirty] = useState(false);
   const [newImageName, setNewImageName] = useState("");
   const [newImageFile, setNewImageFile] = useState<File | null>(null);
   const [newImageType, setNewImageType] = useState<"BATTLE_GRID" | "DISPLAY">("DISPLAY");
@@ -46,6 +50,20 @@ export function CampaignMasterPanel({
     }, STORY_AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timeout);
   }, [story, dirty, campaignId]);
+
+  useEffect(() => {
+    if (!playerNotesDirty) return;
+    const timeout = setTimeout(async () => {
+      await fetch(`/api/campaigns/${campaignId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playerNotes }),
+      });
+      setPlayerNotesDirty(false);
+      router.refresh();
+    }, STORY_AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(timeout);
+  }, [playerNotes, playerNotesDirty, campaignId, router]);
 
   async function handleAddImage() {
     if (!newImageName.trim() || !newImageFile) return;
@@ -97,6 +115,21 @@ export function CampaignMasterPanel({
             setDirty(true);
           }}
           placeholder="Anotações, história, acontecimentos - só o mestre vê isso."
+        />
+      </div>
+
+      <div className="field" style={{ marginTop: "0.75rem" }}>
+        <label htmlFor="playerNotes">Notas para os jogadores</label>
+        <textarea
+          className="input"
+          id="playerNotes"
+          rows={6}
+          value={playerNotes}
+          onChange={(e) => {
+            setPlayerNotes(e.target.value);
+            setPlayerNotesDirty(true);
+          }}
+          placeholder="Recapitulação, acontecimentos públicos - isso aparece pra todo mundo na campanha (campo separado da história privada acima, pra nunca vazar segredo por engano)."
         />
       </div>
 

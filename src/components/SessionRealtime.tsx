@@ -19,8 +19,11 @@ export function SessionRealtime({ campaignId }: { campaignId: string }) {
   useEffect(() => {
     const socket = getSocket();
 
-    function join() {
-      socket.emit("join-campaign", campaignId);
+    async function join() {
+      const res = await fetch(`/api/socket-token?campaignId=${encodeURIComponent(campaignId)}`);
+      if (!res.ok) return;
+      const { token } = await res.json();
+      socket.emit("join-campaign", { campaignId, token });
     }
 
     function handlePresence(list: PresenceEntry[]) {

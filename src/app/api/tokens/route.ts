@@ -9,14 +9,25 @@ const createTokenSchema = z
     campaignId: z.string(),
     mapImageId: z.string(),
     characterId: z.string().optional(),
+    // Criatura da biblioteca (ver Monster) - `label` vira só um apelido opcional pra essa
+    // instância (ex: "Goblin Batedor" num modelo chamado "Goblin"), o nome do modelo é o padrão.
+    monsterId: z.string().optional(),
     label: z.string().max(50).optional(),
     color: z.string().max(20).optional(),
     gridX: z.number().int().min(0).max(200).default(0),
     gridY: z.number().int().min(0).max(200).default(0),
   })
-  .refine((data) => Boolean(data.characterId) !== Boolean(data.label), {
-    message: "Informe characterId (personagem) ou label (NPC), nunca os dois nem nenhum",
-  });
+  .refine(
+    (data) => {
+      const hasCharacter = Boolean(data.characterId);
+      const hasMonster = Boolean(data.monsterId);
+      const hasLabel = Boolean(data.label);
+      if (hasCharacter && hasMonster) return false;
+      if (hasCharacter && hasLabel) return false;
+      return hasCharacter || hasMonster || hasLabel;
+    },
+    { message: "Informe characterId (personagem), monsterId (criatura) ou label (NPC livre) - characterId nunca combina com os outros dois" }
+  );
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -29,7 +40,7 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
-  const { campaignId, mapImageId, characterId, label, color, gridX, gridY } = parsed.data;
+  const { campaignId, mapImageId, characterId, monsterId, label, color, gridX, gridY } = parsed.data;
 
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
   if (!campaign) {
@@ -51,11 +62,34 @@ export async function POST(request: Request) {
     }
   }
 
+  let hpCurrent: number | undefined;
+  let resolvedLabel = label;
+  let resolvedColor = color;
+  if (monsterId) {
+    const monster = await prisma.monster.findUnique({ where: { id: monsterId } });
+    if (!monster || monster.campaignId !== campaignId) {
+      return NextResponse.json({ error: "Criatura não encontrada nessa campanha" }, { status: 400 });
+    }
+    hpCurrent = monster.hpMax;
+    resolvedLabel = label ?? monster.name;
+    resolvedColor = color ?? monster.color ?? undefined;
+  }
+
   const token = await prisma.token.create({
-    data: { campaignId, mapImageId, characterId, label, color, gridX, gridY },
+    data: {
+      campaignId,
+      mapImageId,
+      characterId,
+      monsterId,
+      hpCurrent,
+      label: resolvedLabel,
+      color: resolvedColor,
+      gridX,
+      gridY,
+    },
   });
 
-  broadcastCampaignUpdate(campaignId);
+  await broadcastCampaignUpdate(campaignId);
 
   return NextResponse.json({ token }, { status: 201 });
 }

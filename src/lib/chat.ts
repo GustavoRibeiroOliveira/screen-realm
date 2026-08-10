@@ -47,7 +47,7 @@ export async function logChatMessage(data: {
     });
   }
 
-  broadcastCampaignUpdate(data.campaignId);
+  await broadcastCampaignUpdate(data.campaignId);
 
   return message;
 }

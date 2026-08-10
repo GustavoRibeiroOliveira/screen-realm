@@ -7,6 +7,7 @@ import { Prisma } from "@/generated/prisma/client";
 
 const updateCampaignSchema = z.object({
   story: z.string().max(20000).nullish(),
+  playerNotes: z.string().max(20000).nullish(),
   activeMapImageId: z.string().nullish(),
   activeDisplayImageId: z.string().nullish(),
   mode: z.enum(["BATTLE", "NARRATIVE"]).optional(),
@@ -63,7 +64,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     data,
   });
 
-  broadcastCampaignUpdate(id);
+  await broadcastCampaignUpdate(id);
 
   return NextResponse.json({ campaign: updated });
 }

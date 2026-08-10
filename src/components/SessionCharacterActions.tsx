@@ -23,6 +23,33 @@ import { FloatingPanel } from "@/components/FloatingPanel";
 import { ImageLightbox } from "@/components/ImageLightbox";
 import { ScrollIcon, BagIcon, SwordIcon, SparkleIcon, MoonIcon, DieIcon } from "@/components/SessionIcons";
 import { getSubclassByKey, type SpellDefinition } from "@/data/dnd5e";
+import { getSpellMechanics } from "@/data/dnd5e/spellMechanics";
+import { gridDistanceMeters } from "@/lib/gridDistance";
+import type { TokenData } from "@/components/SessionMap";
+import type { CombatState } from "@/components/SessionTurnTracker";
+import { useSessionTargeting } from "@/components/SessionTargetingContext";
+
+/** Alvo único, área sem direção (esfera/cubo/cilindro) ou área direcional com origem no próprio
+ * conjurador (cone/linha, só quando `rangeType` é "pessoal" - a origem já é conhecida, só falta
+ * escolher a direção) - todas essas dá pra mirar no mapa. Cone/linha com alcance à distância
+ * (`BARREIRA DE LÂMINAS`, `TSUNAMI`) ainda não têm um jeito de escolher a origem no mapa, então
+ * continuam pelo fluxo antigo, junto com magia de múltiplos alvos e magia sem alvo (lista de
+ * checkbox do painel). */
+function isMapTargetableSpell(name: string): boolean {
+  const mechanics = getSpellMechanics(name);
+  if (!mechanics) return false;
+  if (
+    mechanics.targetType === "single-creature" ||
+    mechanics.targetType === "single-object" ||
+    mechanics.targetType === "single-creature-or-object"
+  ) {
+    return true;
+  }
+  if (mechanics.targetType !== "area" || !mechanics.area) return false;
+  const shape = mechanics.area.shape;
+  if (shape === "esfera" || shape === "cubo" || shape === "cilindro") return true;
+  return (shape === "cone" || shape === "linha") && mechanics.rangeType === "pessoal";
+}
 
 export type SessionCharacter = {
   id: string;
@@ -60,17 +87,61 @@ export type SessionCharacter = {
 
 type PanelType = "sheet" | "inventory" | "attack" | "cast" | "rest" | "roll";
 
+/** Palavras que o regex de dano abaixo pega por engano como se fossem tipo de dano (conectivos
+ * comuns logo depois de "de dano", tipo "de dano extra" ou "de dano se falhar"). */
+const SPELL_DAMAGE_TYPE_DENYLIST = new Set([
+  "extra", "adicional", "adicionais", "total", "que", "por", "cada", "vez", "menos", "mais",
+  "se", "ou", "e", "a", "à", "as", "os", "um", "uma", "do", "da", "no", "na", "ao", "com", "para",
+]);
+
+/** Extrai um resumo curto de dano (ex: "8d6 fogo", "2d8 fogo + 2d8 frio") direto da descrição já
+ * extraída do livro, pra ajudar o jogador a escolher entre magias sem precisar ler o texto
+ * inteiro. Puramente informativo (nunca usado pra rolar nada) - o padrão "NdM de dano [de] tipo"
+ * é como o livro descreve dano em praticamente todo caso, mas a extração é best-effort: alguma
+ * magia pode ficar sem tipo capturado ou (raramente) capturar uma palavra errada, sem
+ * consequência além do texto de ajuda ficar um pouco impreciso. */
+function extractSpellDamage(description: string): string | null {
+  const re = /(\d+d\d+(?:\s*\+\s*\d+)?)\s+(?:pontos?\s+de\s+dano|de\s+dano)(?:\s+de)?\s*([a-zà-ú]+)?/gi;
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(description)) !== null) {
+    const dice = match[1].replace(/\s+/g, "");
+    let type: string | undefined = match[2]?.toLowerCase();
+    if (type && SPELL_DAMAGE_TYPE_DENYLIST.has(type)) type = undefined;
+    const key = `${dice}-${type ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    parts.push(type ? `${dice} ${type}` : dice);
+    if (parts.length >= 3) break;
+  }
+  return parts.length > 0 ? parts.join(" + ") : null;
+}
+
 function summarizeSpell(spell: SpellDefinition): string {
+  const damage = extractSpellDamage(spell.description);
   return [
     spell.level === 0 ? "truque" : `nível ${spell.level}`,
     spell.school,
     `alcance ${spell.range}`,
     `duração ${spell.duration}${spell.concentration ? " (conc.)" : ""}`,
-  ].join(" · ");
+    damage ? `dano ${damage}` : null,
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join(" · ");
 }
 
-export function SessionCharacterActions({ character }: { character: SessionCharacter }) {
+export function SessionCharacterActions({
+  character,
+  mapTokens = [],
+  combatState = null,
+}: {
+  character: SessionCharacter;
+  mapTokens?: TokenData[];
+  combatState?: CombatState | null;
+}) {
   const router = useRouter();
+  const { startAttackTargeting, startCastTargeting } = useSessionTargeting();
   const [openPanels, setOpenPanels] = useState<Partial<Record<PanelType, { x: number; y: number }>>>({});
   const [busy, setBusy] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
@@ -88,9 +159,21 @@ export function SessionCharacterActions({ character }: { character: SessionChara
   const [attackAdvantage, setAttackAdvantage] = useState(false);
   const [castAdvantage, setCastAdvantage] = useState(false);
   const [castAtLevelMap, setCastAtLevelMap] = useState<Record<string, number>>({});
+  const [attackThrown, setAttackThrown] = useState<Record<number, boolean>>({});
+  const [castTargetIds, setCastTargetIds] = useState<string[]>([]);
 
   const classDefinition = CLASSES.find((c) => c.name === character.class);
   const raceDefinition = RACES.find((r) => r.name === character.race);
+
+  // Token do próprio personagem no mapa de batalha ativo (se houver) - base pra calcular distância
+  // até os outros tokens na hora de escolher um alvo pra atacar/conjurar.
+  const myToken = mapTokens.find((t) => t.characterId === character.id);
+  const targetableTokens = myToken ? mapTokens.filter((t) => t.id !== myToken.id) : [];
+
+  // Combate em andamento e o próprio personagem ainda não rolou iniciativa (ver POST
+  // /api/characters/[id]/roll-initiative) - mostra o botão de rolar até isso acontecer.
+  const myCombatEntry = myToken ? combatState?.order.find((e) => e.tokenId === myToken.id) : undefined;
+  const needsInitiativeRoll = Boolean(myCombatEntry && myCombatEntry.initiative === null);
 
   function togglePanel(type: PanelType) {
     setOpenPanels((prev) => {
@@ -146,7 +229,11 @@ export function SessionCharacterActions({ character }: { character: SessionChara
     await fetch(`/api/characters/${character.id}/attack`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ weaponIndex, advantage: attackAdvantage }),
+      body: JSON.stringify({
+        weaponIndex,
+        advantage: attackAdvantage,
+        thrown: attackThrown[weaponIndex] ?? false,
+      }),
     });
     setBusy(false);
     router.refresh();
@@ -157,7 +244,13 @@ export function SessionCharacterActions({ character }: { character: SessionChara
     await fetch(`/api/characters/${character.id}/cast`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ level, index, castAtLevel, advantage: castAdvantage }),
+      body: JSON.stringify({
+        level,
+        index,
+        castAtLevel,
+        advantage: castAdvantage,
+        targetTokenIds: castTargetIds.length > 0 ? castTargetIds : undefined,
+      }),
     });
     setBusy(false);
     router.refresh();
@@ -292,6 +385,13 @@ export function SessionCharacterActions({ character }: { character: SessionChara
     router.refresh();
   }
 
+  async function handleRollInitiative() {
+    setBusy(true);
+    await fetch(`/api/characters/${character.id}/roll-initiative`, { method: "POST" });
+    setBusy(false);
+    router.refresh();
+  }
+
   const levelsWithSlots = Object.entries(character.spellSlots)
     .filter(([, slot]) => (slot?.total ?? 0) > 0)
     .sort(([a], [b]) => Number(a) - Number(b));
@@ -311,6 +411,16 @@ export function SessionCharacterActions({ character }: { character: SessionChara
 
   return (
     <div className="row" style={{ gap: "0.35rem" }}>
+      {needsInitiativeRoll && (
+        <button
+          className="button button-sm"
+          disabled={busy}
+          onClick={handleRollInitiative}
+          title={`Iniciativa: d20 ${formatModifier(initiativeBonus)}`}
+        >
+          Rolar iniciativa
+        </button>
+      )}
       <button className="icon-btn" title={`Ficha de ${character.name}`} onClick={() => togglePanel("sheet")}>
         <ScrollIcon />
       </button>
@@ -527,6 +637,11 @@ export function SessionCharacterActions({ character }: { character: SessionChara
               />
               Atacar com vantagem
             </label>
+            {myToken && (
+              <p className="muted" style={{ fontSize: "0.8rem" }}>
+                Clique em &quot;Atacar&quot; e depois no inimigo no mapa pra mirar.
+              </p>
+            )}
             {character.weapons.length === 0 && <p className="muted">Nenhuma arma na ficha.</p>}
             {character.weapons.map((weapon, index) => {
               const weaponDef = WEAPONS.find((w) => w.name === weapon.weaponName);
@@ -534,15 +649,46 @@ export function SessionCharacterActions({ character }: { character: SessionChara
               const mod = abilityModifier(character.attributes[weapon.ability]);
               const attackBonus = mod + (proficient ? character.proficiencyBonus : 0) + weapon.magicBonus;
               const damageMod = mod + weapon.magicBonus;
+              const thrown = attackThrown[index] ?? false;
               return (
                 <div key={index} className="row-between">
                   <span className="muted">
                     {weapon.weaponName} - {formatModifier(attackBonus)} · {weaponDef?.damage}
                     {formatModifier(damageMod)} {weaponDef?.damageType}
                   </span>
-                  <button className="button button-sm" disabled={busy} onClick={() => handleAttack(index)}>
-                    Atacar
-                  </button>
+                  <div className="row" style={{ gap: "0.4rem", alignItems: "center" }}>
+                    {weaponDef?.thrownRange && (
+                      <label className="checkbox-row" style={{ fontSize: "0.75rem" }}>
+                        <input
+                          type="checkbox"
+                          checked={thrown}
+                          onChange={(e) => setAttackThrown((prev) => ({ ...prev, [index]: e.target.checked }))}
+                        />
+                        Arremessar
+                      </label>
+                    )}
+                    <button
+                      className="button button-sm"
+                      disabled={busy}
+                      title={myToken ? "Mirar no mapa" : undefined}
+                      onClick={() => {
+                        if (myToken) {
+                          startAttackTargeting({
+                            characterId: character.id,
+                            weaponIndex: index,
+                            weaponName: weapon.weaponName,
+                            thrown,
+                            advantage: attackAdvantage,
+                          });
+                          closePanel("attack");
+                        } else {
+                          handleAttack(index);
+                        }
+                      }}
+                    >
+                      Atacar
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -561,6 +707,30 @@ export function SessionCharacterActions({ character }: { character: SessionChara
               />
               Conjurar com vantagem
             </label>
+            {targetableTokens.length > 0 && (
+              <div className="field">
+                <label>
+                  Alvos pra magia de múltiplos alvos (alvo único e área já miram direto no mapa ao
+                  clicar em &quot;Conjurar&quot;)
+                </label>
+                <div className="stack" style={{ gap: "0.2rem" }}>
+                  {targetableTokens.map((t) => (
+                    <label key={t.id} className="checkbox-row" style={{ fontSize: "0.8rem" }}>
+                      <input
+                        type="checkbox"
+                        checked={castTargetIds.includes(t.id)}
+                        onChange={(e) =>
+                          setCastTargetIds((prev) =>
+                            e.target.checked ? [...prev, t.id] : prev.filter((id) => id !== t.id)
+                          )
+                        }
+                      />
+                      {t.characterName ?? t.label ?? "?"} ({gridDistanceMeters(myToken!, t)}m)
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
             {levelsWithSlots.length > 0 && (
               <div className="row" style={{ gap: "0.35rem", flexWrap: "wrap" }}>
                 {levelsWithSlots.map(([level, slot]) => (
@@ -608,7 +778,19 @@ export function SessionCharacterActions({ character }: { character: SessionChara
                       {formatSpellName(name)}
                       {detail && <> - {summarizeSpell(detail)}</>}
                     </span>
-                    <button className="button button-sm" disabled={busy} onClick={() => handleCast(0, index)}>
+                    <button
+                      className="button button-sm"
+                      disabled={busy}
+                      title={myToken && isMapTargetableSpell(name) ? "Mirar no mapa" : undefined}
+                      onClick={() => {
+                        if (myToken && isMapTargetableSpell(name)) {
+                          startCastTargeting({ characterId: character.id, level: 0, index, spellName: name, advantage: castAdvantage });
+                          closePanel("cast");
+                        } else {
+                          handleCast(0, index);
+                        }
+                      }}
+                    >
                       Conjurar
                     </button>
                   </div>
@@ -634,34 +816,63 @@ export function SessionCharacterActions({ character }: { character: SessionChara
                     const castSlot = character.spellSlots[String(castAtLevel)];
                     const noSlotsLeft = !castSlot || castSlot.used >= castSlot.total;
                     return (
-                      <div key={mapKey} className="row-between">
-                        <span className="muted">
-                          {formatSpellName(entry.name)}
-                          {detail && <> - {summarizeSpell(detail)}</>}
-                        </span>
-                        <div className="row" style={{ gap: "0.35rem" }}>
-                          {upcastLevels.length > 1 && (
-                            <select
-                              className="input input-sm"
-                              value={castAtLevel}
-                              onChange={(e) => setCastAtLevelMap((prev) => ({ ...prev, [mapKey]: Number(e.target.value) }))}
+                      <div key={mapKey} className="stack" style={{ gap: "0.15rem" }}>
+                        <div className="row-between">
+                          <span className="muted">
+                            {formatSpellName(entry.name)}
+                            {detail && <> - {summarizeSpell(detail)}</>}
+                          </span>
+                          <div className="row" style={{ gap: "0.35rem" }}>
+                            {upcastLevels.length > 1 && (
+                              <select
+                                className="input input-sm"
+                                style={{ width: 52, textAlign: "center" }}
+                                title="Nível do espaço de magia usado"
+                                value={castAtLevel}
+                                onChange={(e) => setCastAtLevelMap((prev) => ({ ...prev, [mapKey]: Number(e.target.value) }))}
+                              >
+                                {upcastLevels.map(([lvl]) => (
+                                  <option key={lvl} value={lvl}>
+                                    N{lvl}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <button
+                              className="button button-sm"
+                              disabled={busy || noSlotsLeft}
+                              title={
+                                noSlotsLeft
+                                  ? "Sem espaços disponíveis nesse nível"
+                                  : myToken && isMapTargetableSpell(entry.name)
+                                    ? "Mirar no mapa"
+                                    : undefined
+                              }
+                              onClick={() => {
+                                if (myToken && isMapTargetableSpell(entry.name)) {
+                                  startCastTargeting({
+                                    characterId: character.id,
+                                    level: baseLevel,
+                                    index,
+                                    castAtLevel,
+                                    spellName: entry.name,
+                                    advantage: castAdvantage,
+                                  });
+                                  closePanel("cast");
+                                } else {
+                                  handleCast(baseLevel, index, castAtLevel);
+                                }
+                              }}
                             >
-                              {upcastLevels.map(([lvl]) => (
-                                <option key={lvl} value={lvl}>
-                                  espaço N{lvl}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                          <button
-                            className="button button-sm"
-                            disabled={busy || noSlotsLeft}
-                            title={noSlotsLeft ? "Sem espaços disponíveis nesse nível" : undefined}
-                            onClick={() => handleCast(baseLevel, index, castAtLevel)}
-                          >
-                            Conjurar
-                          </button>
+                              Conjurar
+                            </button>
+                          </div>
                         </div>
+                        {upcastLevels.length > 1 && detail?.higherLevels && (
+                          <p className="muted" style={{ fontSize: "0.72rem" }}>
+                            {detail.higherLevels}
+                          </p>
+                        )}
                       </div>
                     );
                   })}

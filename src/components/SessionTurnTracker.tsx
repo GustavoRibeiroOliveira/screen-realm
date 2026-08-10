@@ -1,4 +1,6 @@
-export type CombatOrderEntry = { tokenId: string; name: string; initiative: number };
+// initiative: null = personagem que ainda não rolou a própria iniciativa (ver botão "Rolar
+// iniciativa" em SessionCharacterActions.tsx) - fica no fim da ordem até rolar.
+export type CombatOrderEntry = { tokenId: string; name: string; initiative: number | null };
 export type CombatState = { round: number; currentIndex: number; order: CombatOrderEntry[] };
 
 export function SessionTurnTracker({ combatState }: { combatState: CombatState | null }) {
@@ -17,7 +19,7 @@ export function SessionTurnTracker({ combatState }: { combatState: CombatState |
                 : "session-turn-pill"
             }
           >
-            {entry.name} <span className="muted">{entry.initiative}</span>
+            {entry.name} <span className="muted">{entry.initiative ?? "?"}</span>
           </span>
         ))}
       </div>

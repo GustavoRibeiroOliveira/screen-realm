@@ -9,7 +9,8 @@ import { SessionMapControls } from "@/components/SessionMapControls";
 import { SessionMapLoader } from "@/components/SessionMapLoader";
 import { SessionTurnTracker, type CombatState } from "@/components/SessionTurnTracker";
 import { SessionGiftControls } from "@/components/SessionGiftControls";
-import { DEFAULT_ATTRIBUTES, type Attributes, type CharacterWeapon, type InventoryItem, type SpellSlots } from "@/lib/dnd";
+import { SessionTargetingProvider } from "@/components/SessionTargetingContext";
+import { DEFAULT_ATTRIBUTES, type Attributes, type CharacterWeapon, type InventoryItem, type MonsterAttack, type SpellSlots } from "@/lib/dnd";
 import { CHAT_HISTORY_LIMIT } from "@/lib/chat";
 
 export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
@@ -46,7 +47,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   const tokens = campaign.activeMapImage
     ? await prisma.token.findMany({
         where: { campaignId: campaign.id, mapImageId: campaign.activeMapImage.id },
-        include: { character: { select: { name: true } } },
+        include: { character: { select: { name: true } }, monster: true },
         orderBy: { createdAt: "asc" },
       })
     : [];
@@ -58,7 +59,18 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
     characterName: token.character?.name ?? null,
     gridX: token.gridX,
     gridY: token.gridY,
+    monsterId: token.monsterId,
+    hpCurrent: token.hpCurrent,
+    monsterHpMax: token.monster?.hpMax ?? null,
+    monsterArmorClass: token.monster?.armorClass ?? null,
+    monsterAttacks: token.monster ? ((token.monster.attacks as unknown as MonsterAttack[]) ?? []) : null,
+    monsterSize: token.monster?.size ?? null,
   }));
+
+  const monsters = isMaster
+    ? await prisma.monster.findMany({ where: { campaignId: campaign.id }, orderBy: { name: "asc" } })
+    : [];
+  const monsterOptions = monsters.map((m) => ({ id: m.id, name: m.name, hpMax: m.hpMax, armorClass: m.armorClass }));
 
   const combatState = campaign.combatState as CombatState | null;
   const activeTokenId = combatState ? combatState.order[combatState.currentIndex]?.tokenId ?? null : null;
@@ -82,6 +94,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
     }));
 
   return (
+    <SessionTargetingProvider>
     <main className="session-page">
       <div className="session-toolbar">
         <div>
@@ -107,10 +120,14 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
               campaignCharacters={campaign.characters.map((c) => ({ id: c.id, name: c.name }))}
               tokens={tokenData}
               combatState={combatState}
+              monsters={monsterOptions}
             />
           )}
           {isMaster && (
-            <SessionGiftControls campaignCharacters={campaign.characters.map((c) => ({ id: c.id, name: c.name }))} />
+            <SessionGiftControls
+              campaignId={campaign.id}
+              campaignCharacters={campaign.characters.map((c) => ({ id: c.id, name: c.name }))}
+            />
           )}
           {myCharacters.length === 0 ? (
             <Link className="button button-secondary button-sm" href={`/campaigns/${campaign.id}/characters/new`}>
@@ -158,6 +175,8 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                       platinumCoins: character.platinumCoins,
                       sheetUrl: base,
                     }}
+                    mapTokens={campaign.mode === "BATTLE" ? tokenData : []}
+                    combatState={campaign.mode === "BATTLE" ? combatState : null}
                   />
                 </div>
               );
@@ -202,7 +221,9 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           ) : campaign.activeDisplayImage ? (
             <div className="session-display-image">
               {/* eslint-disable-next-line @next/next/no-img-element -- app roda tudo local (public/uploads), sem CDN de otimização de imagem configurado */}
-              <img src={campaign.activeDisplayImage.url} alt="" />
+              <img src={campaign.activeDisplayImage.url} alt="" className="session-display-image-backdrop" />
+              {/* eslint-disable-next-line @next/next/no-img-element -- app roda tudo local (public/uploads), sem CDN de otimização de imagem configurado */}
+              <img src={campaign.activeDisplayImage.url} alt="" className="session-display-image-foreground" />
             </div>
           ) : (
             <div className="session-grid-placeholder">
@@ -223,5 +244,6 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
         </div>
       </div>
     </main>
+    </SessionTargetingProvider>
   );
 }

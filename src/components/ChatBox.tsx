@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   DieIcon,
   InfoIcon,
@@ -42,6 +42,16 @@ export function ChatBox({
   const [content, setContent] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const lastMessageId = messages[messages.length - 1]?.id;
+
+  // Rola sozinho pra mensagem mais nova sempre que chegar uma - toda mensagem nova (própria ou de
+  // outro jogador) chega via router.refresh(), que reconstrói essa lista com um id novo no fim.
+  useEffect(() => {
+    const el = messagesRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [lastMessageId]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -83,6 +93,7 @@ export function ChatBox({
       </div>
 
       <div
+        ref={messagesRef}
         className="panel"
         style={{
           marginTop: "0.75rem",

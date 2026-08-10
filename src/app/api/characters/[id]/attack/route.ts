@@ -10,10 +10,13 @@ import { getArmorByName } from "@/data/dnd5e/armor";
 import { hasArmorProficiencyPenalty, isProficientWithWeapon } from "@/lib/classProgression";
 import { rollDie, rollDamage, formatSignedNumber } from "@/lib/dice";
 import { logChatMessage } from "@/lib/chat";
+import { gridDistanceMeters } from "@/lib/gridDistance";
 
 const attackRequestSchema = z.object({
   weaponIndex: z.number().int().min(0),
   advantage: z.boolean().default(false),
+  targetTokenId: z.string().optional(),
+  thrown: z.boolean().default(false),
 });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -58,9 +61,48 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const raceDefinition = RACES.find((r) => r.name === character.race);
   const proficient = isProficientWithWeapon(classDefinition, weaponDef, raceDefinition);
   const armorDef = character.equippedArmorName ? getArmorByName(character.equippedArmorName) : undefined;
+
+  if (parsed.data.thrown && !weaponDef.thrownRange) {
+    return NextResponse.json({ error: "Essa arma não pode ser arremessada" }, { status: 400 });
+  }
+  const activeRange = parsed.data.thrown && weaponDef.thrownRange ? weaponDef.thrownRange : weaponDef.range;
+
+  // Alvo opcional (token no mapa de batalha ativo) - distância sempre recalculada aqui, nunca
+  // confiando em nada vindo do client, pra decidir desvantagem de alcance longo ou rejeitar o
+  // ataque de alvo fora de alcance.
+  let targetName: string | null = null;
+  let rangeDisadvantage = false;
+  if (parsed.data.targetTokenId) {
+    const [ownToken, targetToken] = await Promise.all([
+      prisma.token.findFirst({ where: { characterId: id } }),
+      prisma.token.findUnique({ where: { id: parsed.data.targetTokenId } }),
+    ]);
+    if (!ownToken || !targetToken || targetToken.campaignId !== character.campaignId) {
+      return NextResponse.json({ error: "Alvo inválido" }, { status: 400 });
+    }
+
+    const distance = gridDistanceMeters(ownToken, targetToken);
+    const maxRange = activeRange.long ?? activeRange.normal;
+    if (distance > maxRange) {
+      return NextResponse.json(
+        { error: `Alvo fora de alcance (${distance}m, alcance máximo ${maxRange}m)` },
+        { status: 400 }
+      );
+    }
+    rangeDisadvantage = distance > activeRange.normal;
+
+    targetName = targetToken.characterId
+      ? ((await prisma.character.findUnique({ where: { id: targetToken.characterId }, select: { name: true } }))
+          ?.name ?? targetToken.label)
+      : targetToken.label;
+  }
+
   // Ataques com arma sempre usam Força ou Destreza (CharacterWeapon.ability), então a
-  // penalidade de armadura sem proficiência sempre se aplica quando ativa (Livro do Jogador).
-  const forcedDisadvantage = hasArmorProficiencyPenalty(classDefinition, armorDef?.category ?? null, character.hasShieldEquipped);
+  // penalidade de armadura sem proficiência sempre se aplica quando ativa (Livro do Jogador). Um
+  // alvo em alcance longo também força desvantagem (ver WeaponRange em src/data/dnd5e/types.ts).
+  const forcedDisadvantage =
+    hasArmorProficiencyPenalty(classDefinition, armorDef?.category ?? null, character.hasShieldEquipped) ||
+    rangeDisadvantage;
   const requestedAdvantage = parsed.data.advantage;
   // Vantagem e desvantagem simultâneas se cancelam (regra padrão do Livro do Jogador).
   const hasAdvantage = requestedAdvantage && !forcedDisadvantage;
@@ -81,7 +123,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const advantageNote = hasAdvantage
     ? " (vantagem)"
     : hasDisadvantage
-      ? " (desvantagem: sem proficiência com a armadura)"
+      ? rangeDisadvantage
+        ? " (desvantagem: alvo em alcance longo)"
+        : " (desvantagem: sem proficiência com a armadura)"
       : "";
   const attackPart = `d20: [${rolls.join(", ")}]${advantageNote} ${formatSignedNumber(attackBonus)} = ${attackTotal}`;
   const damagePart = hasDamage
@@ -89,7 +133,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       ? ` · dano: [${damage.rolls.join(", ")}] ${formatSignedNumber(damageModifier)} = ${damage.total} ${weaponDef.damageType}`
       : ` · dano: ${damage.flatDamage} ${formatSignedNumber(damageModifier)} = ${damage.total} ${weaponDef.damageType}`
     : "";
-  const content = `${character.name} atacou com ${weaponDef.name} - ${attackPart}${damagePart}`;
+  const targetPart = targetName ? ` em ${targetName}` : "";
+  const thrownPart = parsed.data.thrown ? " (arremessada)" : "";
+  const content = `${character.name} atacou${targetPart} com ${weaponDef.name}${thrownPart} - ${attackPart}${damagePart}`;
 
   const message = await logChatMessage({
     campaignId: character.campaignId,
@@ -100,6 +146,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       kind: "attack",
       characterName: character.name,
       weaponName: weaponDef.name,
+      targetName,
       attackRoll: {
         die: attackDie,
         rolls,

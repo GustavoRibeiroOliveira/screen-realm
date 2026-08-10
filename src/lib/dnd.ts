@@ -131,6 +131,42 @@ export type CharacterWeapon = {
   magicBonus: number;
 };
 
+/** Um ataque no bloco de atributos de uma criatura da biblioteca (ver Monster no schema).
+ * `toHit` é o modificador total já pronto (ex: +4), `damageDice` é só a parte de dado (ex:
+ * "1d6", sem o modificador embutido - mesmo padrão de `rollDamage()` em src/lib/dice.ts). */
+export type MonsterAttack = {
+  name: string;
+  toHit: number;
+  damageDice: string;
+  damageBonus: number;
+  damageType: string;
+};
+
+/** Categorias de tamanho de criatura do Livro do Jogador (tradução PT-BR usada no Manual dos
+ * Monstros) - a ordem aqui é a ordem de exibição no formulário de criatura homebrew. */
+export const MONSTER_SIZES = ["Miúdo", "Pequeno", "Médio", "Grande", "Enorme", "Imenso"] as const;
+
+/**
+ * Espaço que a criatura ocupa no grid (lado do quadrado NxN, em células) - regra padrão do Livro
+ * do Jogador (cap. 9, "Tamanho da Criatura"): Miúdo/Pequeno/Médio compartilham 1 célula, Grande
+ * ocupa 2x2, Enorme 3x3, Imenso ("Gargantuano" no original em inglês) 4x4. Casa por prefixo
+ * normalizado (sem acento, minúsculo) pra cobrir as variações de gênero do texto extraído do
+ * catálogo (ex: "Médio" vs "Média", "Miúdo" vs "Miúda") sem precisar listar cada uma. Tamanho
+ * desconhecido/ausente (criatura homebrew sem esse campo preenchido) cai no padrão de 1 célula.
+ */
+export function gridSpanForMonsterSize(size: string | null | undefined): number {
+  if (!size) return 1;
+  const normalized = size
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+  if (normalized.startsWith("grand")) return 2;
+  if (normalized.startsWith("enorm")) return 3;
+  if (normalized.startsWith("imens") || normalized.startsWith("gargantu")) return 4;
+  return 1;
+}
+
 export type InventoryItem = {
   name: string;
   quantity: number;

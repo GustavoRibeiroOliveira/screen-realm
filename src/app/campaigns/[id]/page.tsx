@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { CampaignMasterPanel } from "@/components/CampaignMasterPanel";
+import { MonsterLibraryPanel, type MonsterData } from "@/components/MonsterLibraryPanel";
+import type { MonsterAttack } from "@/lib/dnd";
 
 export default async function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -18,6 +20,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
       members: { include: { user: true } },
       characters: { include: { owner: true } },
       images: { orderBy: { createdAt: "desc" } },
+      monsters: { orderBy: { name: "asc" } },
     },
   });
 
@@ -27,6 +30,18 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   }
 
   const isMaster = campaign.masterId === session.user.id;
+  const monsterData: MonsterData[] = campaign.monsters.map((m) => ({
+    id: m.id,
+    name: m.name,
+    armorClass: m.armorClass,
+    hpMax: m.hpMax,
+    speed: m.speed,
+    attacks: (m.attacks as unknown as MonsterAttack[]) ?? [],
+    notes: m.notes,
+    color: m.color,
+    xp: m.xp,
+    size: m.size,
+  }));
 
   return (
     <main className="page">
@@ -91,9 +106,25 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
         )}
       </section>
 
-      {isMaster && (
-        <CampaignMasterPanel campaignId={campaign.id} initialStory={campaign.story} images={campaign.images} />
+      {campaign.playerNotes?.trim() && (
+        <section className="card">
+          <h2>Notas da campanha</h2>
+          <p className="muted" style={{ marginTop: "0.75rem", whiteSpace: "pre-wrap" }}>
+            {campaign.playerNotes}
+          </p>
+        </section>
       )}
+
+      {isMaster && (
+        <CampaignMasterPanel
+          campaignId={campaign.id}
+          initialStory={campaign.story}
+          initialPlayerNotes={campaign.playerNotes}
+          images={campaign.images}
+        />
+      )}
+
+      {isMaster && <MonsterLibraryPanel campaignId={campaign.id} monsters={monsterData} />}
     </main>
   );
 }

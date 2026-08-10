@@ -42,7 +42,13 @@ model Campaign {
   id          String   @id @default(cuid())
   name        String
   description String?
-  story       String?
+  // Anotações privadas do mestre (história, planos, segredos) - só o mestre vê, nunca aparece
+  // pros jogadores.
+  story String?
+  // Notas que o mestre decide compartilhar com a mesa (recapitulação, acontecimentos públicos) -
+  // visível pra todo mundo na campanha, editável só pelo mestre. Campo separado de `story` de
+  // propósito, pra nunca vazar segredo nenhum por engano ao preencher isso aqui.
+  playerNotes String?
   inviteCode  String   @unique @default(cuid())
   masterId    String
   createdAt   DateTime @default(now())
@@ -71,6 +77,46 @@ model Campaign {
   chatMessages ChatMessage[]
   images       CampaignImage[]  @relation("CampaignImages")
   tokens       Token[]
+  monsters     Monster[]
+}
+
+// Modelo de criatura reutilizável (biblioteca do mestre) - preenchido uma vez, depois pode virar
+// token no mapa quantas vezes for preciso (cada token guarda sua própria vida atual em
+// `Token.hpCurrent`, então dois goblins do mesmo modelo levam dano de forma independente).
+model Monster {
+  id         String @id @default(cuid())
+  campaignId String
+  name       String
+  armorClass Int    @default(10)
+  hpMax      Int    @default(10)
+  // Deslocamento em metros - opcional, só referência pro mestre (não é usado em nenhum cálculo
+  // automático hoje).
+  speed Int?
+  // Lista de ataques: [{ name, toHit, damage, damageType }] - `toHit` é o modificador total (ex:
+  // +4), `damage` é a expressão de dado (ex: "1d6+2"), igual ao padrão já usado em
+  // CharacterWeapon/armas do catálogo.
+  attacks Json    @default("[]")
+  notes   String?
+  color   String?
+  // XP que essa criatura vale sozinha (regra de PdM da DMG) - preenchido automaticamente ao
+  // clonar do catálogo do Manual dos Monstros; opcional em criatura homebrew (fica de fora do
+  // cálculo de XP de batalha se não preenchido). Usado por POST .../xp/award.
+  xp Int?
+  // Categoria de tamanho (Miúdo/Pequeno/Médio/Grande/Enorme/Imenso) - preenchida automaticamente
+  // ao clonar do catálogo, opcional em homebrew (null cai no padrão de 1 célula). Usado só pra
+  // desenhar o token do tamanho certo no grid (ver gridSpanForMonsterSize em src/lib/dnd.ts), não
+  // afeta nenhuma regra de jogo.
+  size String?
+  // Referência pra `MonsterDefinition.key` em src/data/dnd5e/monsters.ts, quando essa criatura foi
+  // criada a partir do catálogo do Manual dos Monstros (em vez de homebrew do mestre) - permite
+  // consultar o bloco de estatística completo (tipo, atributos, sentidos, idiomas, traços, CD/XP
+  // etc) sem duplicar tudo isso no banco por campanha. Null pra criaturas homebrew puras.
+  catalogKey String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  tokens   Token[]
 }
 
 enum CampaignImageType {
@@ -215,14 +261,20 @@ model Character {
   tokens   Token[]
 }
 
-// Marcador no mapa de batalha - de um personagem de jogador (characterId) ou de um NPC/inimigo
-// livre (label + color). Posição em célula de grid (inteiro), não pixel - fiel ao movimento por
-// quadrado de D&D e mais simples de sincronizar/persistir que pixel bruto.
+// Marcador no mapa de batalha - de um personagem de jogador (characterId), de uma criatura da
+// biblioteca (monsterId, com vida própria em hpCurrent) ou de um NPC/inimigo livre sem ficha
+// nenhuma (só label + color, como sempre foi). Posição em célula de grid (inteiro), não pixel -
+// fiel ao movimento por quadrado de D&D e mais simples de sincronizar/persistir que pixel bruto.
 model Token {
   id          String   @id @default(cuid())
   campaignId  String
   mapImageId  String
   characterId String?
+  monsterId   String?
+  // Vida atual - só relevante pra token de `monsterId` (personagens têm hpCurrent na própria
+  // ficha; NPC livre sem monsterId não tem ficha nenhuma pra rastrear). Começa em `monster.hpMax`
+  // quando o token é criado a partir da biblioteca.
+  hpCurrent   Int?
   label       String?
   color       String?
   gridX       Int      @default(0)
@@ -233,6 +285,7 @@ model Token {
   campaign  Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   mapImage  CampaignImage @relation(fields: [mapImageId], references: [id], onDelete: Cascade)
   character Character?    @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  monster   Monster?      @relation(fields: [monsterId], references: [id], onDelete: SetNull)
 }
 
 enum ChatMessageType {

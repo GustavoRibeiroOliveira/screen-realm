@@ -288,12 +288,15 @@ select.input.input-sm {
 }
 
 /* Com `appearance: base-select`, o foco fica num elemento interno do
-   próprio <select> - `:focus` na tag externa não bate, só `:focus-within`. */
+   próprio <select> - `:focus` na tag externa não bate, só `:focus-within`.
+   Mesmo outline do `.input:focus` normal, pra não ter dois estilos de foco
+   diferentes coexistindo no site (antes disso, o select caía no contorno
+   nativo do navegador - laranja/amarelo em alguns temas de SO - por baixo
+   do `box-shadow` que só cobria parte do controle). */
 select.input:focus,
 select.input:focus-within {
-  outline: none;
-  border-color: var(--accent-strong);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-strong) 22%, transparent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -358,7 +361,6 @@ select.input:focus-within {
 @supports (appearance: base-select) {
   select.input:open {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%237a1f1f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5-5 5 5'/%3E%3C/svg%3E");
-    border-color: var(--accent-strong);
   }
 
   @media (prefers-color-scheme: dark) {
@@ -883,6 +885,7 @@ table.sheet-table input:not([type="checkbox"]) {
 }
 
 .session-display-image {
+  position: relative;
   border: 2px solid var(--border-strong);
   border-radius: var(--radius);
   background-color: var(--bg-elevated);
@@ -893,7 +896,23 @@ table.sheet-table input:not([type="checkbox"]) {
   justify-content: center;
 }
 
-.session-display-image img {
+/* Fundo desfocado (preenche a caixa inteira, cortando as bordas) atrás da imagem em destaque -
+   evita a moldura escura/vazia quando a imagem enviada não tem a mesma proporção da caixa.
+   Reaproveitada também atrás do Stage do mapa de batalha (SessionMap.tsx). */
+.session-map-backdrop,
+.session-display-image-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(24px) brightness(0.6);
+  transform: scale(1.1);
+  pointer-events: none;
+}
+
+.session-display-image-foreground {
+  position: relative;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -947,6 +966,58 @@ table.sheet-table input:not([type="checkbox"]) {
   border-color: #f2c14e;
   background: color-mix(in srgb, #f2c14e 20%, var(--bg-elevated));
   font-weight: 600;
+}
+
+/* Cursor customizado de mira (ataque/magia) - segue o mouse por cima do mapa enquanto o jogador
+   escolhe o alvo, ver SessionMap.tsx + SessionTargetingContext.tsx. O ícone (34x34px, primeiro
+   filho da coluna) precisa ficar centralizado EXATAMENTE em cima da posição real do mouse -
+   -17px é metade do tamanho do ícone, então o centro do círculo cai bem onde o Konva de fato
+   detecta o hover/clique. Um deslocamento visual diferente do ponto real de clique (como o
+   antigo `translate(14px, 14px)`, que jogava o ícone visível pra baixo/direita da posição real)
+   fazia o jogador mirar pelo que via na tela e errar o alvo de verdade por conta desse desvio. */
+.session-target-cursor {
+  position: fixed;
+  z-index: 2000;
+  pointer-events: none;
+  transform: translate(-17px, -17px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.session-target-cursor-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elevated);
+  border: 2px solid var(--border-strong);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.session-target-cursor-icon-green {
+  border-color: #4ade80;
+  color: #4ade80;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.25);
+}
+
+.session-target-cursor-icon-red {
+  border-color: #f87171;
+  color: #f87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.25);
+}
+
+.session-target-cursor-label {
+  font-size: 0.72rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  white-space: nowrap;
 }
 
 .image-lightbox {
